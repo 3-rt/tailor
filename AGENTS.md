@@ -1,6 +1,6 @@
 # AGENTS.md - Tailor
 
-Before doing anything in this repo, read docs/CONTEXT.md (full project context and constraints) and the draft spec in docs/superpowers/specs/. 
+Before doing anything in this repo, read docs/CONTEXT.md (full project context and constraints) and the draft spec in docs/specs/.
 
 Current state: design phase, nothing built. The design is NOT yet approved: Basil wants to define the specific agentic workflow himself first. Ask for that decision and his design sign-off before writing any implementation code.
 

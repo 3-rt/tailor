@@ -43,7 +43,7 @@ Positioning (Basil approved): a copilot with a personal memory, grounded in a ve
 - Eval suite: IN scope for week one (lightweight, ~half a day). Basil initially questioned it; convinced by the "how did you confirm it worked" interview angle.
 - Cloud: AWS (ECS Fargate + RDS Postgres + ElastiCache Redis), budgeted for the last day, Railway as fallback. Costs ~$40-60/month while live; tear down or downshift after the demo video.
 - Stack: Next.js + TypeScript + Tailwind + shadcn frontend; Python FastAPI backend; LangGraph agent (upgrades his thin "briefly used" claim to a real project claim); Postgres + pgvector (app data and vectors in one store); Redis + worker queue for long-running agent runs (async workers, retries, idempotency, SSE progress streaming); Anthropic API (Claude + web search tool) plus an embeddings provider; Langfuse tracing; pytest + light Playwright; Docker Compose for local dev.
-- Week plan and full design: see docs/superpowers/specs/2026-07-27-tailor-design.md (DRAFT - not yet approved).
+- Week plan and full design: see docs/specs/2026-07-27-tailor-design.md (DRAFT - not yet approved).
 
 ## Open items (why work is paused)
 
@@ -61,4 +61,4 @@ Positioning (Basil approved): a copilot with a personal memory, grounded in a ve
 
 1. Read this file and the draft design spec.
 2. Ask Basil for his agentic-workflow decision and any design changes, then get explicit design approval.
-3. Only then move to an implementation plan (superpowers:writing-plans) and building.
+3. Only then write an implementation plan and start building.

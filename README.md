@@ -5,4 +5,4 @@ A job-application copilot with a personal memory: paste a job link, an agent res
 **Status: design phase. Nothing is built yet.** Basil is deciding the specific agentic workflow before implementation starts.
 
 - Full background and decisions: [docs/CONTEXT.md](docs/CONTEXT.md)
-- Draft design spec (pending approval): [docs/superpowers/specs/2026-07-27-tailor-design.md](docs/superpowers/specs/2026-07-27-tailor-design.md)
+- Draft design spec (pending approval): [docs/specs/2026-07-27-tailor-design.md](docs/specs/2026-07-27-tailor-design.md)
