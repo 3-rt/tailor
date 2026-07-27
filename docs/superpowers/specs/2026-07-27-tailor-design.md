@@ -1,0 +1,70 @@
+# Tailor - Design Spec (DRAFT - pending Basil's approval)
+
+Status: NOT approved. Basil paused here to define the specific agentic workflow himself. Do not implement from this document until he has done that and signed off. Background and constraints live in docs/CONTEXT.md.
+
+## 1. Product definition
+
+Working name Tailor (rename freely). A job-application copilot with a personal memory. Single-user (Basil), which removes auth and multi-tenancy from scope. One-sentence pitch: paste a job link, and an agent researches the company, tailors your resume from your verified experience library, and drafts every application answer grounded in facts you have confirmed, then learns your voice and preferences every time you edit its work. Nothing submits itself; the human approves everything.
+
+## 2. Core flows
+
+1. **Ingest**: paste a job URL or raw JD text (raw paste is first-class; many job boards block scrapers). Agent extracts company, role, requirements, and any application questions.
+2. **Research**: agent runs web research on the company (product, funding, stack, recent news) via Claude's web search tool, producing a research brief.
+3. **Tailor**: hybrid retrieval over the experience library selects relevant projects and bullets; the agent produces a bullet plan plus a tailored .tex from Basil's existing template, compiled to PDF in the worker container (tectonic). If compilation is flaky, the fallback deliverable is the .tex plus the bullet plan.
+4. **Draft**: for each application question, a grounded answer where every factual claim carries a citation linking to the library entry it came from. A claim with no source is flagged, not invented.
+5. **Review + learn**: side-by-side editor. On edit, the system diffs Basil's version against the draft and extracts a typed memory (voice rule / fact correction / preference). Memories are embedded, stored, and retrieved into future drafts. A visible memory panel shows what the system has learned.
+6. **Pipeline dashboard**: kanban replacing the Excel tracker: Saved, Researched, Drafted, In Review, Ready, Submitted, Replied (last two manual for now).
+7. **MCP server**: tools ingest_job(url_or_text), get_pipeline(), get_drafts(job), add_memory(text), callable from any Claude chat including phone.
+8. **Evals**: ~30 test cases (real JDs plus the library), LLM-as-judge scoring three axes: grounding (any unsupported claim?), voice (similarity to accepted past answers), JD coverage. Runs in GitHub Actions; a prompt change that degrades scores fails CI.
+
+Stretch goals, explicitly out of week one: Gmail inbox monitoring, Instagram reel ingestion, browser auto-fill of application forms.
+
+## 3. Architecture and data flow
+
+```
+Next.js dashboard --REST/SSE--> FastAPI --enqueue--> Redis queue --> Python worker
+                                   |                                   |  LangGraph agent:
+                                   v                                   |  ingest -> research ->
+                            Postgres + pgvector <----------------------+  tailor -> draft
+                            (app data + vectors)                          each node emits
+                                                                          progress events
+MCP server --> same FastAPI internals          Langfuse <-- traces from every agent run
+```
+
+Long-running agent work never blocks the API: jobs go on the Redis queue, a worker executes the LangGraph graph, each node emits progress events that stream to the dashboard over SSE (the Lattice pattern, now persisted). Retries with backoff and per-stage idempotency keys so a crashed run resumes instead of duplicating.
+
+## 4. Data model (Postgres, one database, pgvector for embeddings)
+
+- library_entries: imported from Resumes/content/master.md, chunked and embedded
+- past_answers: accepted application answers (voice corpus)
+- jobs: parsed JD fields, research brief, status state machine
+- resume_versions: bullet plan, tex, pdf path
+- drafts: answer markdown, citations jsonb, version
+- edits: before/after, link to extracted memory
+- memories: type (voice_rule | fact | preference), scope, content, embedding
+- events: append-only log powering SSE replay
+
+## 5. Error handling
+
+Scrape blocked: paste-text path. LLM call fails: worker retry with backoff, stage marked, UI shows a retryable state. LaTeX compile fails: ship .tex plus bullet plan, flag for manual compile. Judge/eval failures never block drafting (async, advisory). Every agent run traced in Langfuse so silent failures have receipts.
+
+## 6. Testing
+
+pytest on the backend: unit (chunking, retrieval ranking, memory extraction) and integration (full pipeline against fixture JDs with mocked LLM responses). Light Playwright pass on the dashboard. The eval suite is separate from tests: tests check the machinery, evals check the intelligence.
+
+## 7. Week plan (8h/day, agent-built)
+
+- Day 1: scaffold, Docker Compose (Postgres/Redis/API/web), schema and migrations, import master.md into the library, embeddings and hybrid search working.
+- Day 2: LangGraph pipeline v1: ingest, JD parse, company research, brief; queue and SSE progress into a bare UI.
+- Day 3: grounded answer drafting with citations; resume bullet plan, .tex, PDF compile.
+- Day 4: dashboard proper: kanban, job detail, review/edit UI, edit-diff memory extraction, memory panel.
+- Day 5: memory retrieval feeding back into drafts (the loop closes), MCP server, flow polish.
+- Day 6: eval harness, judge, CI gate, Langfuse tracing, test hardening.
+- Day 7: AWS deploy (ECS Fargate, RDS Postgres, ElastiCache Redis; ~$40-60/month while live, tear down or downshift to Railway after the demo video), README, record the demo.
+
+## 8. Draft resume bullets this buys
+
+- Built Tailor, an agentic job-application copilot that researches a company, tailors a LaTeX resume, and drafts grounded application answers from a verified experience library, with human review gating every submission
+- Implemented hybrid RAG (pgvector + full-text + reranking) with per-claim citations, flagging any generated claim lacking a source instead of inventing one
+- Designed a preference-memory loop that diffs human edits against drafts to extract voice and preference rules, applying them to future generations
+- Shipped an LLM-as-judge eval suite (grounding, voice match, JD coverage) gating CI, plus Langfuse-traced LangGraph runs on AWS (ECS Fargate, RDS)
