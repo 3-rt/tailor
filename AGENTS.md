@@ -6,9 +6,10 @@ Current state: design phase, nothing built. The design is NOT yet approved: Basi
 
 ## Quality gate (no-mistakes)
 
-This repo uses the no-mistakes push gate (github.com/kunchenguid/no-mistakes). Rules once implementation starts:
-- Commit locally as often as you like, but push feature-sized or multi-file changes through the gate: `git push no-mistakes <branch>`, never straight to origin. The gate runs AI review, tests, docs, and lint in a disposable worktree, then pushes and opens the PR itself.
-- Push at milestones (feature complete, end of day), not every small commit, to keep review cost reasonable.
+This repo uses the no-mistakes push gate (github.com/kunchenguid/no-mistakes). Rules once implementation starts, tuned to keep AI-review token cost low:
+- Commit locally as often as you like during the day. Do not push mid-day.
+- Gate ONCE per working day, at the end of the day's work: `git push no-mistakes <branch>`. One review run covers the whole day's diff. Never push straight to origin (a hook blocks it).
+- Extra gated runs only when Basil explicitly asks (e.g. before a deploy or after a risky refactor).
 - Trivial non-code pushes (docs typos, notes) may go direct to origin.
 - If the gate reports findings, fix them or surface them to Basil; do not bypass the gate to avoid a finding.
 
