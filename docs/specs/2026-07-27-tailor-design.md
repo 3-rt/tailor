@@ -8,10 +8,10 @@ Working name Tailor (rename freely). A job-application copilot with a personal m
 
 ## 2. Core flows
 
-1. **Ingest**: paste a job URL or raw JD text (raw paste is first-class; many job boards block scrapers). Agent extracts company, role, requirements, and any application questions.
+1. **Ingest**: paste a job URL or raw JD text (raw paste is first-class; many job boards block scrapers). Agent extracts company, role, requirements, and any application questions with their constraints (word/character limits). Flags a duplicate if the same company + role is already in the pipeline.
 2. **Research**: agent runs web research on the company (product, funding, stack, recent news) via Claude's web search tool, producing a research brief.
-3. **Tailor**: hybrid retrieval over the experience library selects relevant projects and bullets; the agent produces a bullet plan plus a tailored .tex from Basil's existing template, compiled to PDF in the worker container (tectonic). If compilation is flaky, the fallback deliverable is the .tex plus the bullet plan.
-4. **Draft**: for each application question, a grounded answer where every factual claim carries a citation linking to the library entry it came from. A claim with no source is flagged, not invented.
+3. **Tailor**: at run start Basil picks a resume mode: tailor fresh (default) or attach a saved resume variant (pre-made targeted resumes, or a past tailored output saved as a variant), which skips this stage entirely for speed and token savings. When tailoring: hybrid retrieval over the experience library selects relevant projects and bullets; the agent produces a bullet plan plus a tailored .tex from Basil's existing template, compiled to PDF in the worker container (tectonic). If compilation is flaky, the fallback deliverable is the .tex plus the bullet plan.
+4. **Draft**: for each application question, a grounded answer respecting the question's stated limits, where every factual claim carries a citation linking to the library entry it came from. A claim with no source is flagged, not invented. Cover letters are one more draft type when a posting asks for one. Many postings have no questions at all: the stage no-ops and the job goes to review with brief + resume only. Standard form fields (work authorization, sponsorship, salary expectation, links, EEO) come from a small profile-facts store, never from generation.
 5. **Review + learn**: side-by-side editor. On edit, the system diffs Basil's version against the draft and extracts a typed memory (voice rule / fact correction / preference). Memories are embedded, stored, and retrieved into future drafts. A visible memory panel shows what the system has learned.
 6. **Pipeline dashboard**: kanban replacing the Excel tracker: Saved, Researched, Drafted, In Review, Ready, Submitted, Replied (last two manual for now; the status state machine and events log are designed so a future Gmail watcher can flip Submitted to Replied without rework).
 7. **MCP server**: tools ingest_job(url_or_text), get_pipeline(), get_drafts(job), add_memory(text), callable from any Claude chat including phone.
@@ -49,6 +49,8 @@ Run policy (customizable): ingested jobs land in Saved and never auto-run by def
 - past_answers: accepted application answers (voice corpus)
 - jobs: parsed JD fields, research brief, status state machine
 - resume_versions: bullet plan, tex, pdf path
+- resume_variants: named reusable resumes (imported, or saved from a tailored output); a job may use one instead of tailoring fresh
+- profile_facts: canned answers for standard form fields (authorization, sponsorship, salary, links, EEO)
 - drafts: answer markdown, citations jsonb, version
 - edits: before/after, link to extracted memory
 - memories: type (voice_rule | fact | preference), scope, content, embedding
@@ -60,7 +62,7 @@ Scrape blocked: paste-text path. LLM call fails: worker retry with backoff, stag
 
 ## 6. Testing
 
-pytest on the backend: unit (chunking, retrieval ranking, memory extraction) and integration (full pipeline against fixture JDs with mocked LLM responses). Light Playwright pass on the dashboard. The eval suite is separate from tests: tests check the machinery, evals check the intelligence.
+pytest on the backend: unit (chunking, retrieval ranking, memory extraction) and integration (full pipeline against fixture JDs with mocked LLM responses; fixtures include a no-questions posting and a strict word-limit question). Light Playwright pass on the dashboard. The eval suite is separate from tests: tests check the machinery, evals check the intelligence. Day-to-day code quality additionally goes through the no-mistakes push gate: once-daily gated push per AGENTS.md, with tests and evals in CI.
 
 ## 7. Week plan (8h/day, agent-built)
 
@@ -72,17 +74,12 @@ pytest on the backend: unit (chunking, retrieval ranking, memory extraction) and
 - Day 6: eval harness, judge plus calibration against hand labels, retrieval eval, CI gate, Langfuse tracing, test hardening.
 - Day 7: AWS deploy (ECS Fargate, RDS Postgres, ElastiCache Redis; ~$40-60/month while live, tear down or downshift to Railway after the demo video), README with eval numbers and the edit-distance graph, record the demo (script below).
 
-## 8. Demo script, metrics, and cut order
+## 8. Demo requirements and cut order
 
-The demo video is the real deliverable: 2-3 minutes, three moments, no feature tour. (1) Fire a job link from the phone via MCP. (2) Watch the pipeline stream live in the dashboard. (3) Edit a draft, watch a typed memory get extracted, then re-run and show the next draft already obeying it. Close on the money graph: average edit distance per draft declining as memories accumulate - the proof the loop works. The edits and events tables must log what this graph needs from day one, and Basil dogfoods real applications all week so the data is real. Also surfaced from Langfuse traces: cost and latency per application (headline metric of the form "one application: ~$0.30 and ~90 seconds").
+The demo video itself is planned after the build. Only its build-time requirements live here: log edit distance per draft and cost/latency per application from day one (edits and events tables plus Langfuse), and dogfood real applications all week, so the closing graph - edit distance declining as memories accumulate - has real data.
 
 Overrun cut order, pre-agreed so a panicked cut never hits a differentiator: (1) kanban degrades to a simple list with status chips, (2) Playwright is dropped, (3) AWS falls back to Railway, (4) GitHub connector drops to master.md-only. Never cut: the memory loop, evals, citations, the MCP server.
 
-## 9. Draft resume bullets this buys
+## 9. Key capabilities this must demonstrably hit
 
-- Built Tailor, an agentic job-application copilot that researches a company, tailors a LaTeX resume, and drafts grounded application answers from a verified experience library, with human review gating every submission
-- Implemented hybrid RAG (pgvector + full-text + reranking) with per-claim citations, flagging any generated claim lacking a source instead of inventing one
-- Designed a preference-memory loop that diffs human edits against drafts to extract voice and preference rules, applying them to future generations
-- Shipped an LLM-as-judge eval suite (grounding, voice match, JD coverage) gating CI, plus Langfuse-traced LangGraph runs on AWS (ECS Fargate, RDS)
-
-After the week, replace claims with the real numbers: judge-human agreement %, hybrid-vs-vector recall@5 delta, edit-distance decline %, applications processed, cost and latency per application.
+Hybrid RAG on pgvector with a measured retrieval number; grounded generation with per-claim citations; the preference-memory loop; an MCP server built, not consumed; a LangGraph workflow with typed checkpointed state; calibrated LLM-as-judge evals gating CI; async worker architecture with SSE; AWS deployment. After the week, attach the real numbers: judge-human agreement %, recall@5 delta, edit-distance decline %, applications processed, cost and latency per application.
