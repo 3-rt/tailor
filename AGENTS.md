@@ -19,6 +19,10 @@ This repo uses the no-mistakes push gate (github.com/kunchenguid/no-mistakes). R
 - Trivial non-code pushes (docs typos, notes) may go direct to origin.
 - If the gate reports findings, fix them or surface them to Basil; do not bypass the gate to avoid a finding.
 
+## Learning area (learning/)
+
+learning/ is Basil's personal study area, gitignored, with its own agent instructions in learning/CLAUDE.md. Build agents must not read, modify, or rely on anything inside it.
+
 House rules (carried over from Basil's other repos):
 - Never use the em dash. Use a plain dash instead.
 - Keep prose paragraphs on one physical line in Markdown; line breaks only between paragraphs or for structure.
