@@ -1,6 +1,6 @@
 # Tailor - Design Spec (DRAFT - pending Basil's approval)
 
-Status: NOT approved. Basil paused here to define the specific agentic workflow himself. Do not implement from this document until he has done that and signed off. Background and constraints live in docs/CONTEXT.md.
+Status: workflow defined by Basil 2026-07-27 (section 3); awaiting his final design sign-off. Do not implement until he signs off. Background and constraints live in docs/CONTEXT.md.
 
 ## 1. Product definition
 
@@ -17,7 +17,7 @@ Working name Tailor (rename freely). A job-application copilot with a personal m
 7. **MCP server**: tools ingest_job(url_or_text), get_pipeline(), get_drafts(job), add_memory(text), callable from any Claude chat including phone.
 8. **Evals**: ~30 test cases (real JDs plus the library), LLM-as-judge scoring three axes: grounding (any unsupported claim?), voice (similarity to accepted past answers), JD coverage. The judge itself is calibrated: Basil hand-labels ~20 outputs and the suite reports judge-human agreement. A separate small retrieval eval (labeled query-to-entry cases) reports recall@5 for hybrid search vs vector-only, so "hybrid retrieval" comes with a number. Runs in GitHub Actions; a prompt change that degrades scores fails CI.
 
-Stretch goals, explicitly out of week one: Gmail inbox monitoring (status model already supports it), additional library sources (more GitHub repos; LinkedIn only via its data-export archive - the live API is unusable for personal profile data and scraping violates ToS), Instagram reel ingestion, browser auto-fill of application forms.
+Stretch goals, explicitly out of week one: scheduled runs (the queue makes this additive), Gmail inbox monitoring (status model already supports it), additional library sources (more GitHub repos; LinkedIn only via its data-export archive - the live API is unusable for personal profile data and scraping violates ToS), Instagram reel ingestion, browser auto-fill of application forms.
 
 ## 3. Architecture and data flow
 
@@ -32,6 +32,16 @@ MCP server --> same FastAPI internals          Langfuse <-- traces from every ag
 ```
 
 Long-running agent work never blocks the API: jobs go on the Redis queue, a worker executes the LangGraph graph, each node emits progress events that stream to the dashboard over SSE (the Lattice pattern, now persisted). Retries with backoff and per-stage idempotency keys so a crashed run resumes instead of duplicating.
+
+### Agentic workflow (defined by Basil, 2026-07-27)
+
+A fixed LangGraph StateGraph with four stages: ingest -> research -> tailor -> draft. Nodes are deterministic code making focused structured-output LLM calls (Pydantic schemas). Only the research node runs a bounded ReAct-style tool loop (web search, capped iterations). No autonomous end-to-end agent: the pattern is a workflow with agentic nodes, which is also the interview story (predictable, debuggable, evaluable).
+
+State: a typed JobState (Pydantic) flows through the graph - JD fields, research brief, retrieved entries with scores, bullet plan, drafts with citations - checkpointed to Postgres after every node so a crashed run resumes at the failed node. Tools: web_search (research node only), library_search, memory_search, latex_compile.
+
+Human gate: one review at the end. The pipeline auto-runs through drafting; Basil reviews brief, resume, and answers together in In Review, and can edit the brief or re-run any single stage from there.
+
+Run policy (customizable): ingested jobs land in Saved and never auto-run by default; Basil explicitly starts runs per job or in batch. Settings: auto-run-on-ingest toggle and a daily processing cap. Scheduled runs (process the queue at set times) are a stretch goal.
 
 ## 4. Data model (Postgres, one database, pgvector for embeddings)
 

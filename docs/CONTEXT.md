@@ -49,7 +49,7 @@ Positioning (Basil approved): a copilot with a personal memory, grounded in a ve
 
 ## Open items (why work is paused)
 
-- Basil wants to define the specific agentic workflow himself before anything is built. Do not start implementation until he has done that and approved the design.
+- RESOLVED 2026-07-27: Basil defined the agentic workflow (fixed four-stage LangGraph, structured-output calls at the joints, bounded ReAct loop only in research, typed checkpointed JobState, one end-of-pipeline review gate, manual-by-default run policy with auto-run toggle and daily cap; see spec section 3). Remaining before build: his final design sign-off.
 - Product name unconfirmed. "Tailor" is a working name only (folder name is easy to change).
 - Stretch goals parked for after week one: Gmail inbox monitoring, Instagram reel ingestion, browser auto-fill of forms (he has Stagehand experience from Hermes).
 
