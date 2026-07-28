@@ -19,6 +19,7 @@ fts AS (
     SELECT id, row_number() OVER (ORDER BY ts_rank(tsv, plainto_tsquery('english', :q)) DESC) AS r
     FROM library_entries
     WHERE tsv @@ plainto_tsquery('english', :q)
+    ORDER BY r
     LIMIT :cand
 )
 SELECT e.id, e.title, e.content, e.source, e.verified,

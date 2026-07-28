@@ -47,7 +47,7 @@ def sync_chunks(
     refs = [c.source_ref for c in chunks]
     result = session.execute(
         delete(LibraryEntry).where(
-            LibraryEntry.source_ref.like(f"{ref_prefix}%"),
+            LibraryEntry.source_ref.startswith(ref_prefix, autoescape=True),
             LibraryEntry.source_ref.notin_(refs) if refs else true(),
         )
     )

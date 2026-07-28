@@ -1,6 +1,7 @@
 import hashlib
 import math
 import re
+from functools import lru_cache
 from typing import Protocol
 
 import httpx
@@ -53,6 +54,7 @@ class VoyageEmbedder:
         return out
 
 
+@lru_cache(maxsize=1)
 def get_embedder() -> Embedder:
     if settings.fake_embeddings or not settings.voyage_api_key:
         return FakeEmbedder()

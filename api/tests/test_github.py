@@ -1,4 +1,5 @@
 import httpx
+import pytest
 from sqlalchemy import select
 
 from app.library.embedder import FakeEmbedder
@@ -41,6 +42,19 @@ def test_import_github_is_unverified(session):
     rows = session.execute(select(LibraryEntry)).scalars().all()
     assert all(r.source == "github_repo" and not r.verified for r in rows)
     assert all(r.source_ref.startswith("o/r/") for r in rows)
+
+
+def test_fetch_failure_aborts_import_keeping_entries(session):
+    import_github(session, FakeEmbedder(), "o/r", client=make_client())
+
+    def rate_limited(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403)
+
+    failing = httpx.Client(transport=httpx.MockTransport(rate_limited))
+    with pytest.raises(httpx.HTTPStatusError):
+        import_github(session, FakeEmbedder(), "o/r", client=failing)
+    rows = session.execute(select(LibraryEntry)).scalars().all()
+    assert len(rows) == 2
 
 
 def test_verified_flag_survives_reimport(session):

@@ -20,7 +20,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://tailor:tailor@postgres:5432/tailor
       REDIS_URL: redis://redis:6379/0
-    env_file: [".env"]
+    env_file: [{ path: .env, required: false }]
     ports: ["8000:8000"]
     depends_on:
       postgres: { condition: service_healthy }

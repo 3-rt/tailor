@@ -41,6 +41,21 @@ def test_full_text_finds_exact_term(session):
     assert results[0].title == "Hermes"
 
 
+def test_fts_top_match_survives_many_candidates(session):
+    fillers = [
+        Chunk(f"Filler {i}", f"## Filler {i}\ntelemetry pipeline entry number {i}", f"master.md#filler-{i}")
+        for i in range(24)
+    ]
+    target = Chunk(
+        "Target",
+        "## Target\ntelemetry telemetry " + " ".join(f"word{j}" for j in range(80)),
+        "master.md#target",
+    )
+    sync_chunks(session, FakeEmbedder(), fillers + [target], source="master_md", verified=True, ref_prefix="master.md#")
+    results = search_library(session, FakeEmbedder(), "telemetry", k=30)
+    assert any(r.title == "Target" for r in results)
+
+
 def test_k_limits_results(session):
     seed(session)
     assert len(search_library(session, FakeEmbedder(), "project", k=2)) <= 2

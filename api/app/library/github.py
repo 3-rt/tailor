@@ -19,19 +19,28 @@ def _client(client: httpx.Client | None) -> httpx.Client:
     return httpx.Client(headers=headers, timeout=30)
 
 
+def _get(c: httpx.Client, url: str, headers: dict | None = None) -> httpx.Response | None:
+    """GET that treats 404 as absence (None) and raises on any other error status."""
+    resp = c.get(url, headers=headers)
+    if resp.status_code == 404:
+        return None
+    resp.raise_for_status()
+    return resp
+
+
 def fetch_repo_docs(repo: str, client: httpx.Client | None = None) -> list[tuple[str, str]]:
     """(path, markdown) for the repo README plus every .md file directly under docs/."""
     c = _client(client)
     docs: list[tuple[str, str]] = []
-    readme = c.get(f"{API}/repos/{repo}/readme", headers=RAW)
-    if readme.status_code == 200:
+    readme = _get(c, f"{API}/repos/{repo}/readme", headers=RAW)
+    if readme is not None:
         docs.append(("README.md", readme.text))
-    listing = c.get(f"{API}/repos/{repo}/contents/docs")
-    if listing.status_code == 200:
+    listing = _get(c, f"{API}/repos/{repo}/contents/docs")
+    if listing is not None:
         for item in listing.json():
             if item["type"] == "file" and item["name"].endswith(".md"):
-                f = c.get(item["url"], headers=RAW)
-                if f.status_code == 200:
+                f = _get(c, item["url"], headers=RAW)
+                if f is not None:
                     docs.append((item["path"], f.text))
     return docs
 
