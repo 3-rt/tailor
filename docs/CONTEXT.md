@@ -1,6 +1,6 @@
 # Project Context - read this first
 
-This file captures the full brainstorming conversation (2026-07-27, in the Resumes repo session) that defined this project. Nothing has been built yet. Basil paused before approving the final design because he wants to lock in the specific agentic workflow himself first.
+This file captures the full brainstorming conversation (2026-07-27, in the Resumes repo session) that defined this project. It is the background record; current build state and process rules live in AGENTS.md.
 
 ## What this project is for
 
@@ -48,7 +48,7 @@ Positioning (Basil approved): a copilot with a personal memory, grounded in a ve
 - Application-reality decisions (2026-07-27): resume mode per job (tailor fresh, or attach a saved resume variant and skip the tailor stage); no-questions postings are first-class (draft stage no-ops); parsed questions carry word/char limits drafts must respect; cover letters are a draft type; standard form fields come from a profile-facts store, never generated; ingest flags company+role duplicates. Considered and skipped for week one: JD screenshots, non-English postings, deadline tracking, portal autofill, recruiter-outreach tracking. Spec sections 8-9 slimmed: demo video planned post-build (only its day-one logging requirements remain), resume bullets replaced by a key-capabilities list.
 - Week plan and full design: see docs/specs/2026-07-27-tailor-design.md (APPROVED 2026-07-27).
 
-## Open items (why work is paused)
+## Open items
 
 - RESOLVED 2026-07-27: Basil defined the agentic workflow (fixed four-stage LangGraph, structured-output calls at the joints, bounded ReAct loop only in research, typed checkpointed JobState, one end-of-pipeline review gate, manual-by-default run policy with auto-run toggle and daily cap; see spec section 3).
 - RESOLVED 2026-07-27: Basil gave final design sign-off. The spec is APPROVED; next step is the implementation plan, then the build.
@@ -63,6 +63,4 @@ Positioning (Basil approved): a copilot with a personal memory, grounded in a ve
 
 ## When resuming
 
-1. Read this file and the draft design spec.
-2. Ask Basil for his agentic-workflow decision and any design changes, then get explicit design approval.
-3. Only then write an implementation plan (superpowers:writing-plans) and start building. Toolchain decisions are recorded in AGENTS.md: superpowers = process framework, no-mistakes = once-daily push gate, firstmate = deliberately deferred.
+Read this file for background, then AGENTS.md for current state, process, and toolchain rules; day plans live in docs/plans/ and startup checklists in docs/notes/.
