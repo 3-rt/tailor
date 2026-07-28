@@ -15,7 +15,18 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint.isort]
+# the alembic/ migrations dir shadows the installed alembic package
+known-third-party = ["alembic"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI/Typer declare params via calls in argument defaults by design
+extend-immutable-calls = ["fastapi.Depends", "typer.Option"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
