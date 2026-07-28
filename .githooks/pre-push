@@ -1,0 +1,16 @@
+#!/bin/sh
+# Blocks direct pushes to origin so all pushes route through the no-mistakes gate
+# (see AGENTS.md). Works for any agent or human, not just one coding harness.
+# Trivial non-code pushes allowed by AGENTS.md: git push --no-verify origin <branch>
+remote="$1"
+url="$2"
+blocked=0
+[ "$remote" = "origin" ] && blocked=1
+case "$url" in *github.com*) blocked=1 ;; esac
+if [ "$blocked" = "1" ]; then
+  echo "Direct pushes to origin bypass the quality gate." >&2
+  echo "Use: git push no-mistakes <branch>   (see AGENTS.md)" >&2
+  echo "Trivial non-code change? git push --no-verify origin <branch>" >&2
+  exit 1
+fi
+exit 0
