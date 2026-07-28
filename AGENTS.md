@@ -2,7 +2,7 @@
 
 Before doing anything in this repo, read docs/CONTEXT.md (full project context and constraints) and the draft spec in docs/specs/.
 
-Current state: design APPROVED by Basil 2026-07-27 (he defined the agentic workflow, spec section 3). Nothing built yet; next step is the implementation plan (writing-plans), then the 7-day build.
+Current state: design APPROVED by Basil 2026-07-27 (spec section 3 is his agentic workflow). Day 1 (foundations: library, embeddings, hybrid search, Compose stack) is built, tested, and merged to main. Day plans are written just-in-time, one per day, in docs/plans/. Next: Day 2 (agent pipeline v1); startup checklist in docs/notes/day2-startup.md.
 
 ## Agent-agnostic setup (permanent rule)
 
