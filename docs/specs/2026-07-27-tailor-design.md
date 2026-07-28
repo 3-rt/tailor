@@ -13,11 +13,11 @@ Working name Tailor (rename freely). A job-application copilot with a personal m
 3. **Tailor**: hybrid retrieval over the experience library selects relevant projects and bullets; the agent produces a bullet plan plus a tailored .tex from Basil's existing template, compiled to PDF in the worker container (tectonic). If compilation is flaky, the fallback deliverable is the .tex plus the bullet plan.
 4. **Draft**: for each application question, a grounded answer where every factual claim carries a citation linking to the library entry it came from. A claim with no source is flagged, not invented.
 5. **Review + learn**: side-by-side editor. On edit, the system diffs Basil's version against the draft and extracts a typed memory (voice rule / fact correction / preference). Memories are embedded, stored, and retrieved into future drafts. A visible memory panel shows what the system has learned.
-6. **Pipeline dashboard**: kanban replacing the Excel tracker: Saved, Researched, Drafted, In Review, Ready, Submitted, Replied (last two manual for now).
+6. **Pipeline dashboard**: kanban replacing the Excel tracker: Saved, Researched, Drafted, In Review, Ready, Submitted, Replied (last two manual for now; the status state machine and events log are designed so a future Gmail watcher can flip Submitted to Replied without rework).
 7. **MCP server**: tools ingest_job(url_or_text), get_pipeline(), get_drafts(job), add_memory(text), callable from any Claude chat including phone.
 8. **Evals**: ~30 test cases (real JDs plus the library), LLM-as-judge scoring three axes: grounding (any unsupported claim?), voice (similarity to accepted past answers), JD coverage. Runs in GitHub Actions; a prompt change that degrades scores fails CI.
 
-Stretch goals, explicitly out of week one: Gmail inbox monitoring, Instagram reel ingestion, browser auto-fill of application forms.
+Stretch goals, explicitly out of week one: Gmail inbox monitoring (status model already supports it), additional library sources (more GitHub repos; LinkedIn only via its data-export archive - the live API is unusable for personal profile data and scraping violates ToS), Instagram reel ingestion, browser auto-fill of application forms.
 
 ## 3. Architecture and data flow
 
@@ -35,7 +35,7 @@ Long-running agent work never blocks the API: jobs go on the Redis queue, a work
 
 ## 4. Data model (Postgres, one database, pgvector for embeddings)
 
-- library_entries: imported from Resumes/content/master.md, chunked and embedded
+- library_entries: chunked and embedded, with source (master_md | github_repo) and verified fields. master.md entries are verified by definition; auto-ingested GitHub entries (READMEs, docs from one repo in week one) are not citable by drafts until Basil approves them once. This extends "never invent facts" to the corpus itself: provenance plus a human verification gate. More sources later are additive - no connector framework in week one.
 - past_answers: accepted application answers (voice corpus)
 - jobs: parsed JD fields, research brief, status state machine
 - resume_versions: bullet plan, tex, pdf path
@@ -54,7 +54,7 @@ pytest on the backend: unit (chunking, retrieval ranking, memory extraction) and
 
 ## 7. Week plan (8h/day, agent-built)
 
-- Day 1: scaffold, Docker Compose (Postgres/Redis/API/web), schema and migrations, import master.md into the library, embeddings and hybrid search working.
+- Day 1: scaffold, Docker Compose (Postgres/Redis/API/web), schema and migrations, import master.md plus one GitHub repo into the library (source + verified fields, approval gate for auto-ingested entries), embeddings and hybrid search working.
 - Day 2: LangGraph pipeline v1: ingest, JD parse, company research, brief; queue and SSE progress into a bare UI.
 - Day 3: grounded answer drafting with citations; resume bullet plan, .tex, PDF compile.
 - Day 4: dashboard proper: kanban, job detail, review/edit UI, edit-diff memory extraction, memory panel.
