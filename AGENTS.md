@@ -2,7 +2,7 @@
 
 Before doing anything in this repo, read docs/CONTEXT.md (full project context and constraints) and the draft spec in docs/specs/.
 
-Current state: design phase, nothing built. The design is NOT yet approved: Basil wants to define the specific agentic workflow himself first. Ask for that decision and his design sign-off before writing any implementation code.
+Current state: design APPROVED by Basil 2026-07-27 (he defined the agentic workflow, spec section 3). Nothing built yet; next step is the implementation plan (writing-plans), then the 7-day build.
 
 ## Agent-agnostic setup (permanent rule)
 

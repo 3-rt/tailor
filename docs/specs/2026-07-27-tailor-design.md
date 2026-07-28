@@ -1,6 +1,6 @@
-# Tailor - Design Spec (DRAFT - pending Basil's approval)
+# Tailor - Design Spec
 
-Status: workflow defined by Basil 2026-07-27 (section 3); awaiting his final design sign-off. Do not implement until he signs off. Background and constraints live in docs/CONTEXT.md.
+Status: APPROVED by Basil 2026-07-27 (workflow defined by him, section 3). Background and constraints live in docs/CONTEXT.md.
 
 ## 1. Product definition
 
