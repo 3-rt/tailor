@@ -15,7 +15,7 @@ Working name Tailor (rename freely). A job-application copilot with a personal m
 5. **Review + learn**: side-by-side editor. On edit, the system diffs Basil's version against the draft and extracts a typed memory (voice rule / fact correction / preference). Memories are embedded, stored, and retrieved into future drafts. A visible memory panel shows what the system has learned.
 6. **Pipeline dashboard**: kanban replacing the Excel tracker: Saved, Researched, Drafted, In Review, Ready, Submitted, Replied (last two manual for now; the status state machine and events log are designed so a future Gmail watcher can flip Submitted to Replied without rework).
 7. **MCP server**: tools ingest_job(url_or_text), get_pipeline(), get_drafts(job), add_memory(text), callable from any Claude chat including phone.
-8. **Evals**: ~30 test cases (real JDs plus the library), LLM-as-judge scoring three axes: grounding (any unsupported claim?), voice (similarity to accepted past answers), JD coverage. Runs in GitHub Actions; a prompt change that degrades scores fails CI.
+8. **Evals**: ~30 test cases (real JDs plus the library), LLM-as-judge scoring three axes: grounding (any unsupported claim?), voice (similarity to accepted past answers), JD coverage. The judge itself is calibrated: Basil hand-labels ~20 outputs and the suite reports judge-human agreement. A separate small retrieval eval (labeled query-to-entry cases) reports recall@5 for hybrid search vs vector-only, so "hybrid retrieval" comes with a number. Runs in GitHub Actions; a prompt change that degrades scores fails CI.
 
 Stretch goals, explicitly out of week one: Gmail inbox monitoring (status model already supports it), additional library sources (more GitHub repos; LinkedIn only via its data-export archive - the live API is unusable for personal profile data and scraping violates ToS), Instagram reel ingestion, browser auto-fill of application forms.
 
@@ -59,12 +59,20 @@ pytest on the backend: unit (chunking, retrieval ranking, memory extraction) and
 - Day 3: grounded answer drafting with citations; resume bullet plan, .tex, PDF compile.
 - Day 4: dashboard proper: kanban, job detail, review/edit UI, edit-diff memory extraction, memory panel.
 - Day 5: memory retrieval feeding back into drafts (the loop closes), MCP server, flow polish.
-- Day 6: eval harness, judge, CI gate, Langfuse tracing, test hardening.
-- Day 7: AWS deploy (ECS Fargate, RDS Postgres, ElastiCache Redis; ~$40-60/month while live, tear down or downshift to Railway after the demo video), README, record the demo.
+- Day 6: eval harness, judge plus calibration against hand labels, retrieval eval, CI gate, Langfuse tracing, test hardening.
+- Day 7: AWS deploy (ECS Fargate, RDS Postgres, ElastiCache Redis; ~$40-60/month while live, tear down or downshift to Railway after the demo video), README with eval numbers and the edit-distance graph, record the demo (script below).
 
-## 8. Draft resume bullets this buys
+## 8. Demo script, metrics, and cut order
+
+The demo video is the real deliverable: 2-3 minutes, three moments, no feature tour. (1) Fire a job link from the phone via MCP. (2) Watch the pipeline stream live in the dashboard. (3) Edit a draft, watch a typed memory get extracted, then re-run and show the next draft already obeying it. Close on the money graph: average edit distance per draft declining as memories accumulate - the proof the loop works. The edits and events tables must log what this graph needs from day one, and Basil dogfoods real applications all week so the data is real. Also surfaced from Langfuse traces: cost and latency per application (headline metric of the form "one application: ~$0.30 and ~90 seconds").
+
+Overrun cut order, pre-agreed so a panicked cut never hits a differentiator: (1) kanban degrades to a simple list with status chips, (2) Playwright is dropped, (3) AWS falls back to Railway, (4) GitHub connector drops to master.md-only. Never cut: the memory loop, evals, citations, the MCP server.
+
+## 9. Draft resume bullets this buys
 
 - Built Tailor, an agentic job-application copilot that researches a company, tailors a LaTeX resume, and drafts grounded application answers from a verified experience library, with human review gating every submission
 - Implemented hybrid RAG (pgvector + full-text + reranking) with per-claim citations, flagging any generated claim lacking a source instead of inventing one
 - Designed a preference-memory loop that diffs human edits against drafts to extract voice and preference rules, applying them to future generations
 - Shipped an LLM-as-judge eval suite (grounding, voice match, JD coverage) gating CI, plus Langfuse-traced LangGraph runs on AWS (ECS Fargate, RDS)
+
+After the week, replace claims with the real numbers: judge-human agreement %, hybrid-vs-vector recall@5 delta, edit-distance decline %, applications processed, cost and latency per application.
