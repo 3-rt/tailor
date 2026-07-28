@@ -4,6 +4,12 @@ Before doing anything in this repo, read docs/CONTEXT.md (full project context a
 
 Current state: design phase, nothing built. The design is NOT yet approved: Basil wants to define the specific agentic workflow himself first. Ask for that decision and his design sign-off before writing any implementation code.
 
+## Process framework (superpowers)
+
+The superpowers plugin (user scope) is the process framework for this project. Brainstorming and the spec are already done (docs/specs/). Once Basil approves the design, continue the superpowers flow: writing-plans to produce the implementation plan, then executing-plans / subagent-driven development to build. If a superpowers workflow is clearly slowing a step down, ask Basil before skipping it; he has final say.
+
+firstmate (github.com/kunchenguid/firstmate) was evaluated and deliberately NOT adopted for week one: running a crewmate per task multiplies token cost, overlaps superpowers' own subagent skills, and a solo sprint has little true parallelism. Revisit only if a genuinely parallel stretch appears (e.g. frontend/backend split mid-sprint) and Basil agrees.
+
 ## Quality gate (no-mistakes)
 
 This repo uses the no-mistakes push gate (github.com/kunchenguid/no-mistakes). Rules once implementation starts, tuned to keep AI-review token cost low:

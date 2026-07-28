@@ -61,4 +61,4 @@ Positioning (Basil approved): a copilot with a personal memory, grounded in a ve
 
 1. Read this file and the draft design spec.
 2. Ask Basil for his agentic-workflow decision and any design changes, then get explicit design approval.
-3. Only then write an implementation plan and start building.
+3. Only then write an implementation plan (superpowers:writing-plans) and start building. Toolchain decisions are recorded in AGENTS.md: superpowers = process framework, no-mistakes = once-daily push gate, firstmate = deliberately deferred.
