@@ -2413,10 +2413,27 @@ git commit -m "feat: bare run page streaming live pipeline progress over SSE"
 
 ## Day 2 close-out
 
-- [ ] Run the full suite and lint: `cd api && uv run pytest -q && uv run ruff check .`
-- [ ] Confirm a real end-to-end run against the live Anthropic API produced a brief with real source URLs, not an empty list.
-- [ ] Gate once for the day: `git push no-mistakes day2-pipeline`. Never push straight to origin (AGENTS.md).
-- [ ] Write `docs/notes/day3-startup.md` with anything Basil must do before Day 3, and update `docs/notes/backlog.md` if new deferred items surfaced.
+Do this once all ten tasks are ticked. It is the last thing you do today.
+
+- [ ] **Commit everything outstanding.** `git status --short` must come back empty. Loose work-in-progress never reaches the gate, so if anything is uncommitted, commit it now with a real message describing what it is.
+
+- [ ] **Confirm the baseline is green before gating:** `cd api && uv run pytest -q && uv run ruff check .`. Do not start the gate on a red suite; fix it first.
+
+- [ ] **Confirm the real end-to-end run happened** (Task 10 step 4) and that the brief carried genuine source URLs rather than an empty list. If it did not, that is a blocker, not a thing to gate around.
+
+- [ ] **Run the no-mistakes gate.** Invoke the `no-mistakes` skill via the Skill tool (equivalently `/no-mistakes`). Do not hand-roll this as a bare `git push no-mistakes day2-pipeline` - the skill runs the full pipeline: AI code review, tests, lint, docs, the push, the PR, and CI. Let it finish.
+
+  Rules from AGENTS.md that apply here, and are not negotiable:
+  - **Gate exactly once for the day.** One review run covers the whole day's diff. Do not run it per task, and do not re-run it to see if a finding "went away."
+  - **Never push straight to origin.** The committed `.githooks/pre-push` hook blocks it for any agent or human.
+  - **If the gate reports findings, fix them.** Never bypass the gate to avoid a finding, and never use `--no-verify` to get around one. Commit each fix on `day2-pipeline` with a `no-mistakes(...)` prefix, matching how Day 1's five fix commits were labelled.
+  - If a finding is genuinely wrong or genuinely out of scope for Day 2, do not silently ignore it: write it into `docs/notes/day2-blockers.md` with your reasoning so Basil can rule on it.
+
+- [ ] **Record the outcome for Basil.** The gate opens a PR. Put its number and URL, plus a one-line summary of any findings and what you did about them, at the top of `docs/notes/day3-startup.md`. He merges it; you do not.
+
+- [ ] **Write `docs/notes/day3-startup.md`** in the same shape as `day2-startup.md`: how the day should be run, current branch and commit state, what is already configured, what is explicitly out of scope, and anything Basil must do before Day 3 starts. Append any new deferred findings to `docs/notes/backlog.md` rather than fixing them.
+
+- [ ] **Stop.** Do not begin Day 3. Day plans are written just-in-time, one per day, and Day 3's plan does not exist yet.
 
 ## Deliberately out of scope today
 
