@@ -1899,7 +1899,7 @@ git commit -m "feat: redis run queue and worker with claim-based idempotency"
 
 **Why the stream needs its own sessions:** the SSE generator outlives the request-scoped session and must see rows the worker commits *after* the stream opened. A request-scoped session holds one snapshot and would tail forever without ever seeing new events. So the generator opens a short-lived session per poll, and it gets the factory through a `get_session_factory` dependency rather than importing `SessionLocal` directly, so tests can point it at the test database.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `api/tests/test_jobs_api.py`:
 
@@ -2025,12 +2025,12 @@ def test_event_stream_replays_history_then_closes_on_a_terminal_event(client, se
     assert "id: " in body, "each frame needs an SSE id so a reconnect can resume"
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `cd api && uv run pytest tests/test_jobs_api.py -v`
 Expected: FAIL with `ImportError: cannot import name 'get_redis'` or a 404 on `/jobs`.
 
-- [ ] **Step 3: Add the session-factory dependency**
+- [x] **Step 3: Add the session-factory dependency**
 
 Append to `api/app/db.py`:
 
@@ -2040,7 +2040,7 @@ def get_session_factory() -> sessionmaker:
     return SessionLocal
 ```
 
-- [ ] **Step 4: Write the router**
+- [x] **Step 4: Write the router**
 
 Create `api/app/routes/__init__.py` empty, then `api/app/routes/jobs.py`:
 
@@ -2195,16 +2195,16 @@ def stream_events(
     )
 ```
 
-- [ ] **Step 5: Mount the router**
+- [x] **Step 5: Mount the router**
 
 In `api/app/main.py`, add `from app.routes.jobs import router as jobs_router` and, after the `app = FastAPI(...)` line, `app.include_router(jobs_router)`.
 
-- [ ] **Step 6: Run the tests**
+- [x] **Step 6: Run the tests**
 
 Run: `cd api && uv run pytest tests/test_jobs_api.py -v`
 Expected: PASS, 10 tests. The stream test terminates because the seeded history ends in `run.finished`.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .

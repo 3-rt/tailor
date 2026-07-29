@@ -10,3 +10,8 @@ SessionLocal = sessionmaker(bind=engine)
 def get_session():
     with SessionLocal() as session:
         yield session
+
+
+def get_session_factory() -> sessionmaker:
+    """Hand out the factory itself, for callers that outlive one request (the SSE stream)."""
+    return SessionLocal
