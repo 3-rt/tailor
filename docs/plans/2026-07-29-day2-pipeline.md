@@ -2227,7 +2227,7 @@ git commit -m "feat: jobs REST endpoints and SSE event stream with replay cursor
 
 This is deliberately not the dashboard; Day 4 builds that. It exists so a run can be watched executing end to end.
 
-- [ ] **Step 1: Proxy the API**
+- [x] **Step 1: Proxy the API**
 
 In `web/next.config.ts`, add a `rewrites` entry to the exported config so the browser can call the API on the same origin:
 
@@ -2244,7 +2244,7 @@ In `web/next.config.ts`, add a `rewrites` entry to the exported config so the br
 
 In `docker-compose.yml`, add `API_ORIGIN: http://api:8000` to the `web` service's `environment` block so the proxy resolves inside the network.
 
-- [ ] **Step 2: Write the page**
+- [x] **Step 2: Write the page**
 
 Create `web/src/app/runs/page.tsx`:
 
@@ -2362,14 +2362,14 @@ export default function RunsPage() {
 }
 ```
 
-- [ ] **Step 3: Verify the stack builds**
+- [x] **Step 3: Verify the stack builds**
 
 ```bash
 cd web && npx tsc --noEmit && npx next lint
 ```
 Expected: no type errors, no lint errors.
 
-- [ ] **Step 4: Verify end to end against the real API**
+- [x] **Step 4: Verify end to end against the real API**
 
 This runs unattended, so drive it with curl rather than the browser.
 
@@ -2396,13 +2396,13 @@ docker compose exec -T postgres psql -U tailor -d tailor \
 
 Expect `status = researched`, a populated `company`/`role`, `state` holding both `parsed` and `brief`, and per-node token and duration rows. **The brief's `sources` must be a non-empty list of real URLs** - an empty list means the web search tool never fired and the research node is not actually doing research.
 
-- [ ] **Step 5: One visual check of the page**
+- [x] **Step 5: One visual check of the page**
 
 House rule: never ship UI without looking at it. Take exactly one screenshot, do not build a browsing session around it.
 
 Load `http://localhost:3000/runs` with the Playwright or Chrome tool, screenshot it, and confirm: the heading and textarea render, the button is visible and disabled while the textarea is empty, and the sans-serif font is Geist rather than a serif fallback. Fix anything obviously broken, then move on. Leave deeper visual polish to Day 4, which builds the real dashboard.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add web/src/app/runs/page.tsx web/next.config.ts docker-compose.yml
