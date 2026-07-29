@@ -6,7 +6,7 @@ class Settings(BaseSettings):
     test_database_url: str = "postgresql+psycopg://tailor:tailor@localhost:5432/tailor_test"
     redis_url: str = "redis://localhost:6379/0"
     voyage_api_key: str = ""
-    embedding_model: str = "voyage-3.5"
+    embedding_model: str = "voyage-4"
     embed_dim: int = 1024
     fake_embeddings: bool = False
     github_library_repo: str = ""
