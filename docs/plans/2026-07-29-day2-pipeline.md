@@ -402,7 +402,7 @@ git commit -m "feat: typed JobState that round-trips through JSONB"
 
 `save_checkpoint` writes `JobState` into `jobs.state` and updates `jobs.status`, plus `company`/`role` once parsed so the kanban and duplicate check can query columns rather than JSON.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `api/tests/test_events.py`:
 
@@ -503,12 +503,12 @@ def test_save_checkpoint_writes_state_and_promotes_company_role(session):
     assert job.state["parsed"]["company"] == "Acme"
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `cd api && uv run pytest tests/test_events.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'app.pipeline.events'`
 
-- [ ] **Step 3: Write the events module**
+- [x] **Step 3: Write the events module**
 
 Create `api/app/pipeline/events.py`:
 
@@ -601,12 +601,12 @@ def save_checkpoint(session: Session, state: JobState, status: str) -> None:
     session.flush()
 ```
 
-- [ ] **Step 4: Run the tests**
+- [x] **Step 4: Run the tests**
 
 Run: `cd api && uv run pytest tests/test_events.py -v`
 Expected: PASS, 6 tests.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add api/app/pipeline/events.py api/tests/test_events.py
