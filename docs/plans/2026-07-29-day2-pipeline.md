@@ -1336,11 +1336,11 @@ git commit -m "feat: research node with bounded web search and grounded sources"
 
 **Checkpointing decision:** LangGraph ships a Postgres checkpointer, but it stores opaque serialized state in its own tables, which the kanban and job detail views cannot query. Writing `JobState` to `jobs.state` as JSONB after every node serves checkpointing and the dashboard from one row, so that is what `run_pipeline` does. The `StateGraph` still owns node ordering and is where the tailor and draft nodes attach on Day 3.
 
-- [ ] **Step 1: Add the dependency**
+- [x] **Step 1: Add the dependency**
 
 Add `"langgraph>=0.2",` to `dependencies` in `api/pyproject.toml`, then `cd api && uv sync`.
 
-- [ ] **Step 2: Write the failing test**
+- [x] **Step 2: Write the failing test**
 
 Create `api/tests/test_graph.py`:
 
@@ -1493,12 +1493,12 @@ def test_run_pipeline_resumes_from_a_checkpoint(session, monkeypatch):
     assert job.status == "researched"
 ```
 
-- [ ] **Step 3: Run test to verify it fails**
+- [x] **Step 3: Run test to verify it fails**
 
 Run: `cd api && uv run pytest tests/test_graph.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'app.pipeline.graph'`
 
-- [ ] **Step 4: Write the graph**
+- [x] **Step 4: Write the graph**
 
 Create `api/app/pipeline/graph.py`:
 
@@ -1583,12 +1583,12 @@ def run_pipeline(session: Session, job: Job, llm_client) -> JobState:
     return state
 ```
 
-- [ ] **Step 5: Run the tests**
+- [x] **Step 5: Run the tests**
 
 Run: `cd api && uv run pytest tests/test_graph.py -v`
 Expected: PASS, 5 tests.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .
