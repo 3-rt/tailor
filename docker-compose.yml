@@ -1,0 +1,37 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: tailor
+      POSTGRES_PASSWORD: tailor
+      POSTGRES_DB: tailor
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tailor"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgresql+psycopg://tailor:tailor@postgres:5432/tailor
+      REDIS_URL: redis://redis:6379/0
+    env_file: [{ path: .env, required: false }]
+    ports: ["8000:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+  web:
+    image: node:22-slim
+    working_dir: /srv/web
+    volumes: ["./web:/srv/web"]
+    command: sh -c "npm install && npm run dev"
+    environment:
+      API_URL: http://api:8000
+    ports: ["3000:3000"]
+
+volumes:
+  pgdata:
