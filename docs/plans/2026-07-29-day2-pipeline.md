@@ -24,6 +24,36 @@
 
 ---
 
+## Execution protocol
+
+Basil's instruction, 2026-07-29: execute this plan **inline in a single session, with no subagents**. He is leaving it running unattended. He does not care how long it takes; he does care about token cost. **Optimize for tokens, not speed.**
+
+**Never call the Agent tool for any task in this plan.** A subagent starts cold and re-derives context that is already written down here, which is the expensive path. Type the code that is already in this document.
+
+### Working rules
+
+1. **One task at a time, top to bottom.** Do not read ahead to later tasks. Do not batch tasks.
+2. **This plan is the source of truth for the code.** Write what is written here rather than re-deriving or improving it mid-flight. If a piece of it is genuinely wrong, fix it, note the fix in one line of the commit body, and keep going.
+3. **Read narrowly.** Open only the file you are about to edit, and use `offset`/`limit` when you need one region of a long file. Never re-read a file you just edited; `Edit` fails loudly if it did not apply.
+4. **Do not re-read the background docs.** `docs/CONTEXT.md`, `docs/specs/`, and the `claude-api` skill have already been distilled into Global Constraints above and into each task. Re-reading them buys nothing and costs a lot.
+5. **Run the narrowest check that proves the step**: `cd api && uv run pytest tests/test_<name>.py -q`. Run the full suite and `ruff check .` only at a task's final step.
+6. **Keep command output small.** Pipe noisy commands through `tail`. Never `cat` a file to read it; use the Read tool.
+7. **Batch independent tool calls** into one message.
+8. **Keep prose short.** At most two sentences to the user per completed task. No narration between steps, no restating the plan back.
+9. **Tick the checkbox** (`- [ ]` to `- [x]`) as you finish each step, and include the plan file in that task's commit. This is the resume mechanism, so do not skip it.
+10. **Commit at every task boundary**, using the commit command written in the task. Never leave a task half-committed.
+11. **Do not push to origin.** One gated push at the end of the day (see Day 2 close-out).
+
+### If you are resuming a compacted or fresh session
+
+Read `docs/notes/day2-startup.md`, then this file. The first unticked `- [ ]` is the next step; everything above it is committed and working. Run `cd api && uv run pytest -q` once to confirm the baseline is green, then continue from that step. Do not restart from Task 1 and do not re-verify completed tasks.
+
+### If you get blocked
+
+Stop. Write what you tried and what failed into `docs/notes/day2-blockers.md`, commit it, and say so in one sentence. Do not retry the same failing approach more than twice, and do not go exploring for a workaround. Basil will read the blocker file when he is back.
+
+---
+
 ### Task 1: jobs and events tables
 
 **Files:**
@@ -2339,16 +2369,23 @@ cd web && npx tsc --noEmit && npx next lint
 ```
 Expected: no type errors, no lint errors.
 
-- [ ] **Step 4: Verify end to end**
+- [ ] **Step 4: Verify end to end against the real API**
+
+This runs unattended, so drive it with curl rather than the browser.
 
 ```bash
 docker compose up -d --build
-docker compose logs -f worker   # in a second terminal; expect "worker ready"
+sleep 15 && docker compose logs worker --tail 5   # expect "worker ready"
+
+JD=$(python3 -c "import json;print(json.dumps({'source':open('api/tests/fixtures/jd_with_questions.txt').read()}))")
+JOB=$(curl -s -X POST localhost:8000/jobs -H 'Content-Type: application/json' -d "$JD" | python3 -c "import sys,json;print(json.load(sys.stdin)['id'])")
+curl -s -X POST "localhost:8000/jobs/$JOB/run" > /dev/null
+curl -sN --max-time 180 "localhost:8000/jobs/$JOB/events/stream" | grep --line-buffered '^data: '
 ```
 
-Open `http://localhost:3000/runs`, paste the contents of `api/tests/fixtures/jd_with_questions.txt`, and click Run pipeline. Expect events to appear live in order: `run.started`, `node.started ingest`, `node.finished ingest` with a duration and token counts, `node.started research`, `node.finished research`, `run.finished`.
+Expect the stream to emit, in order: `run.started`, `node.started ingest`, `node.finished ingest` with a duration and token counts, `node.started research`, `node.finished research`, `run.finished`, then close on its own.
 
-Then confirm the checkpoint landed:
+Then confirm the checkpoint and the cost log landed:
 
 ```bash
 docker compose exec -T postgres psql -U tailor -d tailor \
@@ -2357,9 +2394,15 @@ docker compose exec -T postgres psql -U tailor -d tailor \
   -c "select type, node, input_tokens, output_tokens, web_searches, duration_ms from events order by id;"
 ```
 
-Expect `status = researched`, a populated `company`/`role`, `state` holding both `parsed` and `brief`, and per-node token and duration rows.
+Expect `status = researched`, a populated `company`/`role`, `state` holding both `parsed` and `brief`, and per-node token and duration rows. **The brief's `sources` must be a non-empty list of real URLs** - an empty list means the web search tool never fired and the research node is not actually doing research.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: One visual check of the page**
+
+House rule: never ship UI without looking at it. Take exactly one screenshot, do not build a browsing session around it.
+
+Load `http://localhost:3000/runs` with the Playwright or Chrome tool, screenshot it, and confirm: the heading and textarea render, the button is visible and disabled while the textarea is empty, and the sans-serif font is Geist rather than a serif fallback. Fix anything obviously broken, then move on. Leave deeper visual polish to Day 4, which builds the real dashboard.
+
+- [ ] **Step 6: Commit**
 
 ```bash
 git add web/src/app/runs/page.tsx web/next.config.ts docker-compose.yml
