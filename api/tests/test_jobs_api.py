@@ -117,3 +117,15 @@ def test_event_stream_replays_history_then_closes_on_a_terminal_event(client, se
     payloads = [json.loads(line[len("data: ") :]) for line in body.splitlines() if line.startswith("data: ")]
     assert [p["type"] for p in payloads] == ["run.started", "node.finished", "run.finished"]
     assert "id: " in body, "each frame needs an SSE id so a reconnect can resume"
+
+
+def test_event_stream_ends_with_an_explicit_timeout_frame(client, session, monkeypatch):
+    """A silent close is indistinguishable from a dropped connection, so the deadline says so."""
+    monkeypatch.setattr("app.routes.jobs.STREAM_TIMEOUT_SECONDS", 0)
+    job_id = client.post("/jobs", json={"source": "raw jd"}).json()["id"]
+
+    with client.stream("GET", f"/jobs/{job_id}/events/stream") as resp:
+        body = "".join(resp.iter_text())
+
+    payloads = [json.loads(line[len("data: ") :]) for line in body.splitlines() if line.startswith("data: ")]
+    assert [p["type"] for p in payloads] == ["stream.timeout"]

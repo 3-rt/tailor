@@ -27,6 +27,8 @@ def research_node(state: JobState, llm_client) -> tuple[JobState, Usage]:
     if state.parsed is None:
         raise ValueError("research_node requires a parsed JD; run ingest first")
 
+    # Tracked outside the try so a failure in the second call still reports what the first one spent.
+    search_usage = Usage.zero()
     try:
         findings, sources, search_usage = research(
             llm_client,
@@ -34,7 +36,7 @@ def research_node(state: JobState, llm_client) -> tuple[JobState, Usage]:
         )
         brief, shape_usage = extract(llm_client, BRIEF_PROMPT.format(findings=findings), ResearchBrief)
     except LLMError as exc:
-        return state.model_copy(update={"failed_node": "research", "error": str(exc)}), Usage.zero()
+        return state.model_copy(update={"failed_node": "research", "error": str(exc)}), search_usage
 
     # Sources come from the search results, never from generation, so a citation always points at a real page.
     brief = brief.model_copy(update={"sources": sources})

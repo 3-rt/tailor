@@ -107,20 +107,37 @@ def test_research_survives_a_search_error_block():
 
 
 def test_research_resumes_on_pause_turn():
+    """A continuation carries only new content, so the paused turn's findings must be kept."""
     paused = SimpleNamespace(
         stop_reason="pause_turn",
         usage=_usage(),
-        content=[SimpleNamespace(type="text", text="partial")],
+        content=[
+            SimpleNamespace(
+                type="web_search_tool_result",
+                content=[SimpleNamespace(type="web_search_result", url="https://a.example")],
+            ),
+            SimpleNamespace(type="text", text="partial"),
+        ],
     )
     done = SimpleNamespace(
         stop_reason="end_turn",
         usage=_usage(),
-        content=[SimpleNamespace(type="text", text="final")],
+        content=[
+            SimpleNamespace(
+                type="web_search_tool_result",
+                content=[
+                    SimpleNamespace(type="web_search_result", url="https://a.example"),
+                    SimpleNamespace(type="web_search_result", url="https://b.example"),
+                ],
+            ),
+            SimpleNamespace(type="text", text="final"),
+        ],
     )
     client = FakeClient([paused, done])
-    text, _, usage = research(client, "research Acme")
+    text, sources, usage = research(client, "research Acme")
 
-    assert text == "final"
+    assert text == "partial\nfinal", "text from before the pause must not be dropped"
+    assert sources == ["https://a.example", "https://b.example"], "sources dedupe in first-seen order"
     assert len(client.calls) == 2
     assert usage.input_tokens == 20, "usage must accumulate across resumed turns"
 

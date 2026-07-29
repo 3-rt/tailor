@@ -47,6 +47,10 @@ def research(client, prompt: str, max_uses: int = 5, max_tokens: int = 8192):
     """
     messages = [{"role": "user", "content": prompt}]
     total = Usage.zero()
+    # A paused turn's content is dropped from the continuation response, so every turn is collected
+    # here rather than read off the final one.
+    chunks: list[str] = []
+    sources: list[str] = []
 
     for _ in range(MAX_PAUSE_RESUMES + 1):
         resp = client.messages.create(
@@ -60,8 +64,15 @@ def research(client, prompt: str, max_uses: int = 5, max_tokens: int = 8192):
         if resp.stop_reason == "refusal":
             raise LLMRefusal(f"model declined the research request: {getattr(resp, 'stop_details', None)}")
 
+        text = _text_of(resp)
+        if text:
+            chunks.append(text)
+        for url in _sources_of(resp):
+            if url not in sources:
+                sources.append(url)
+
         if resp.stop_reason != "pause_turn":
-            return _text_of(resp), _sources_of(resp), total
+            return "\n".join(chunks), sources, total
 
         # The server-side loop hit its iteration limit mid-turn. Re-send with the paused turn appended;
         # the API resumes on its own, so no extra user message is added.

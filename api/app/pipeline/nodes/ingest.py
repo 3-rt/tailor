@@ -1,4 +1,7 @@
+import ipaddress
 import re
+import socket
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -23,17 +26,70 @@ _SCRIPT_STYLE = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.DOTALL | re.IGNO
 _TAGS = re.compile(r"<[^>]+>")
 _BLANK_LINES = re.compile(r"\n{3,}")
 
+MAX_REDIRECTS = 5
+
+
+class BlockedURL(httpx.HTTPError):
+    """The target is not a public http(s) page, so the worker must not fetch it.
+
+    Subclasses HTTPError so ingest_node treats it exactly like any other blocked fetch.
+    """
+
+
+def _resolve(host: str, port: int) -> list[str]:
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise BlockedURL(f"could not resolve {host}") from exc
+    return [info[4][0] for info in infos]
+
+
+def _assert_public(url: str) -> None:
+    """Refuse anything that is not a public http(s) page.
+
+    A posting url is also a request the worker makes from inside a private network, so loopback,
+    private, link-local, and otherwise reserved addresses are rejected before the connection.
+    """
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        raise BlockedURL(f"refusing to fetch a non-http(s) url: {url}")
+    if not parts.hostname:
+        raise BlockedURL(f"refusing to fetch a url with no host: {url}")
+    try:
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError as exc:
+        raise BlockedURL(f"refusing to fetch a url with an invalid port: {url}") from exc
+
+    for address in _resolve(parts.hostname, port):
+        ip = ipaddress.ip_address(address)
+        if not ip.is_global or ip.is_multicast:
+            raise BlockedURL(f"refusing to fetch {parts.hostname}: resolves to non-public address {ip}")
+
 
 def fetch_url(url: str, client: httpx.Client | None = None) -> str:
-    """Fetch a posting and reduce it to text. Raises on any transport or status error."""
+    """Fetch a posting and reduce it to text. Raises on any transport, status, or policy error.
+
+    Redirects are followed by hand and capped, because every hop is a new destination that has to
+    clear the same public-address check as the original url.
+    """
     owned = client is None
-    client = client or httpx.Client(timeout=20, follow_redirects=True)
+    client = client or httpx.Client(timeout=20)
     try:
-        resp = client.get(url, headers={"User-Agent": "Mozilla/5.0 (compatible; TailorBot/0.1)"})
-        resp.raise_for_status()
-        body = _SCRIPT_STYLE.sub(" ", resp.text)
-        body = _TAGS.sub("\n", body)
-        return _BLANK_LINES.sub("\n\n", body).strip()
+        for _ in range(MAX_REDIRECTS + 1):
+            _assert_public(url)
+            resp = client.get(
+                url,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; TailorBot/0.1)"},
+                follow_redirects=False,
+            )
+            if resp.has_redirect_location:
+                url = str(resp.next_request.url)
+                continue
+            resp.raise_for_status()
+            body = _SCRIPT_STYLE.sub(" ", resp.text)
+            body = _TAGS.sub("\n", body)
+            return _BLANK_LINES.sub("\n\n", body).strip()
+        raise BlockedURL(f"more than {MAX_REDIRECTS} redirects starting from {url}")
     finally:
         if owned:
             client.close()

@@ -101,7 +101,7 @@ class VoyageEmbedder:
         retry_after = resp.headers.get("Retry-After")
         if retry_after:
             try:
-                return float(retry_after)
+                return min(float(retry_after), self.BACKOFF_CAP_SECONDS)
             except ValueError:
                 pass
         return min(self.BACKOFF_BASE_SECONDS * (2**attempt), self.BACKOFF_CAP_SECONDS)

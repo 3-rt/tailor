@@ -87,6 +87,27 @@ def test_run_pipeline_checkpoints_after_every_node(session, monkeypatch):
     assert seen["state_at_research"]["parsed"]["company"] == "Acme", "ingest output must be committed before research runs"
 
 
+def test_run_pipeline_records_run_failed_for_an_unexpected_exception(session, monkeypatch):
+    """Nodes only turn LLMError into state, so the shared boundary must still emit a terminal frame."""
+
+    def boom(state, client):
+        raise RuntimeError("429 from the model")
+
+    _patch_nodes(monkeypatch, research=boom)
+    job = _job(session)
+
+    try:
+        run_pipeline(session, job, llm_client=object())
+    except RuntimeError:
+        pass
+
+    events = session.scalars(select(Event).where(Event.job_id == job.id).order_by(Event.id)).all()
+    failed = [e for e in events if e.type == "run.failed"]
+    assert len(failed) == 1, "the SSE stream tails until a terminal event, so one must always be recorded"
+    assert failed[0].node == "research"
+    assert "429 from the model" in failed[0].data["error"]
+
+
 def test_run_pipeline_stops_and_marks_failed_when_a_node_reports_an_error(session, monkeypatch):
     _patch_nodes(
         monkeypatch,

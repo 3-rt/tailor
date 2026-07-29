@@ -60,7 +60,21 @@ def run_pipeline(session: Session, job: Job, llm_client) -> JobState:
         session.commit()
 
         started = time.monotonic()
-        state, usage = runners[name](state, llm_client)
+        try:
+            state, usage = runners[name](state, llm_client)
+        except Exception as exc:
+            # Nodes only turn LLMError into state; anything else escapes. The SSE contract is that a run
+            # always ends on a terminal frame, so record one before process_one rolls back and re-raises.
+            record_event(
+                session,
+                job.id,
+                "run.failed",
+                node=name,
+                data={"error": str(exc)},
+                duration_ms=int((time.monotonic() - started) * 1000),
+            )
+            session.commit()
+            raise
         duration_ms = int((time.monotonic() - started) * 1000)
 
         if state.failed_node is not None:

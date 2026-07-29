@@ -1,17 +1,30 @@
 from pathlib import Path
 
 import httpx
+import pytest
 
 from app.pipeline.llm import LLMError
-from app.pipeline.nodes.ingest import fetch_url, ingest_node
+from app.pipeline.nodes.ingest import MAX_REDIRECTS, BlockedURL, fetch_url, ingest_node
 from app.pipeline.state import JobState, ParsedJD, Question
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+PUBLIC_IP = "93.184.216.34"
 
 
 def _state(**kw) -> JobState:
     defaults = {"job_id": "j1", "source_kind": "text", "source_value": "raw jd text"}
     return JobState(**{**defaults, **kw})
+
+
+def _resolves_to(monkeypatch, mapping: dict[str, str] | str) -> None:
+    """Stub DNS so the public-address guard never makes a real network call."""
+    if isinstance(mapping, str):
+        monkeypatch.setattr("app.pipeline.nodes.ingest._resolve", lambda host, port: [mapping])
+        return
+    monkeypatch.setattr(
+        "app.pipeline.nodes.ingest._resolve", lambda host, port: [mapping.get(host, PUBLIC_IP)]
+    )
 
 
 class StubLLM:
@@ -66,6 +79,7 @@ def test_ingest_fetches_a_url_before_parsing(monkeypatch):
     parsed = ParsedJD(company="Acme", role="Engineer", requirements=[], questions=[])
     stub = StubLLM(parsed)
     monkeypatch.setattr("app.pipeline.nodes.ingest.extract", stub)
+    _resolves_to(monkeypatch, PUBLIC_IP)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, text="<html><body><h1>Engineer at Acme</h1></body></html>")
@@ -82,6 +96,7 @@ def test_ingest_falls_back_to_raw_text_when_the_url_is_blocked(monkeypatch):
     parsed = ParsedJD(company="Acme", role="Engineer", requirements=[], questions=[])
     stub = StubLLM(parsed)
     monkeypatch.setattr("app.pipeline.nodes.ingest.extract", stub)
+    _resolves_to(monkeypatch, PUBLIC_IP)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(403)
@@ -107,7 +122,9 @@ def test_ingest_records_the_failure_on_state(monkeypatch):
     assert usage.input_tokens == 0
 
 
-def test_fetch_url_strips_html_to_text():
+def test_fetch_url_strips_html_to_text(monkeypatch):
+    _resolves_to(monkeypatch, PUBLIC_IP)
+
     def handler(request: httpx.Request) -> httpx.Response:
         html = "<html><head><style>p{color:red}</style></head><body><p>Hello</p><script>x=1</script></body></html>"
         return httpx.Response(200, text=html)
@@ -115,3 +132,73 @@ def test_fetch_url_strips_html_to_text():
     text = fetch_url("https://example.com", client=httpx.Client(transport=httpx.MockTransport(handler)))
     assert "Hello" in text
     assert "color:red" not in text and "x=1" not in text
+
+
+def test_fetch_url_follows_a_redirect_to_another_public_host(monkeypatch):
+    """Boards redirect constantly, so the guard must not break an ordinary hop."""
+    _resolves_to(monkeypatch, PUBLIC_IP)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/jobs/1":
+            return httpx.Response(302, headers={"Location": "https://careers.example/postings/1"})
+        return httpx.Response(200, text="<p>Engineer at Acme</p>")
+
+    text = fetch_url(
+        "https://boards.example/jobs/1", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    assert "Engineer at Acme" in text
+
+
+def test_fetch_url_refuses_a_non_http_scheme():
+    with pytest.raises(BlockedURL):
+        fetch_url("file:///etc/passwd")
+
+
+def test_fetch_url_refuses_a_host_on_the_private_network(monkeypatch):
+    """The worker sits next to postgres, redis, and a metadata endpoint; none of them are postings."""
+    _resolves_to(monkeypatch, "169.254.169.254")
+
+    with pytest.raises(BlockedURL):
+        fetch_url("http://metadata.example/latest/meta-data/")
+
+
+def test_fetch_url_checks_every_redirect_hop(monkeypatch):
+    """A public host can still redirect inward, so the destination is re-checked on each hop."""
+    _resolves_to(monkeypatch, {"internal.example": "127.0.0.1"})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={"Location": "http://internal.example/secrets"})
+
+    with pytest.raises(BlockedURL):
+        fetch_url(
+            "https://boards.example/jobs/1", client=httpx.Client(transport=httpx.MockTransport(handler))
+        )
+
+
+def test_fetch_url_caps_redirect_hops(monkeypatch):
+    _resolves_to(monkeypatch, PUBLIC_IP)
+    hops = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hops["n"] += 1
+        return httpx.Response(302, headers={"Location": f"https://boards.example/jobs/{hops['n']}"})
+
+    with pytest.raises(BlockedURL):
+        fetch_url(
+            "https://boards.example/jobs/0", client=httpx.Client(transport=httpx.MockTransport(handler))
+        )
+    assert hops["n"] == MAX_REDIRECTS + 1
+
+
+def test_ingest_falls_back_to_raw_text_when_the_url_is_not_public(monkeypatch):
+    """A blocked fetch is not a run failure, whatever blocked it."""
+    parsed = ParsedJD(company="Acme", role="Engineer", requirements=[], questions=[])
+    stub = StubLLM(parsed)
+    monkeypatch.setattr("app.pipeline.nodes.ingest.extract", stub)
+    _resolves_to(monkeypatch, "127.0.0.1")
+
+    state = _state(source_kind="url", source_value="http://api:8000/jobs")
+    state, _ = ingest_node(state, llm_client=object())
+
+    assert state.failed_node is None
+    assert "http://api:8000/jobs" in stub.prompts[0]

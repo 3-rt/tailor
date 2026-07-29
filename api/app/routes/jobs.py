@@ -16,7 +16,7 @@ router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 TERMINAL_EVENTS = {"run.finished", "run.failed"}
 STREAM_POLL_SECONDS = 0.5
-STREAM_TIMEOUT_SECONDS = 300
+STREAM_TIMEOUT_SECONDS = 900
 
 
 class CreateJob(BaseModel):
@@ -117,7 +117,9 @@ def stream_events(
 
     Opens a short-lived session per poll rather than using the request-scoped one: this generator
     outlives the request, and a single session would hold one snapshot and never see the rows the
-    worker commits while the stream is open.
+    worker commits while the stream is open. A run that outlives the deadline ends the stream with an
+    explicit `stream.timeout` frame, since the client cannot tell a silent close from a dropped
+    connection and the run itself may still be executing.
     """
 
     def frames():
@@ -140,6 +142,8 @@ def stream_events(
                 # Comment frame keeps proxies from closing an idle connection.
                 yield ": keepalive\n\n"
                 time.sleep(STREAM_POLL_SECONDS)
+
+        yield f"data: {json.dumps({'type': 'stream.timeout', 'after_id': cursor})}\n\n"
 
     return StreamingResponse(
         frames(),

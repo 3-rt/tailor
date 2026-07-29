@@ -75,3 +75,23 @@ def test_research_node_records_failure_on_state(monkeypatch):
     assert "search unavailable" in state.error
     assert state.brief is None
     assert usage.input_tokens == 0
+
+
+def test_research_node_keeps_search_spend_when_the_brief_call_fails(monkeypatch):
+    """The search already billed tokens and web_search requests; a later refusal must not erase them."""
+
+    def fake_research(client, prompt, **kw):
+        return "findings", ["https://a.example"], _usage(2)
+
+    def boom(*a, **kw):
+        raise LLMError("model declined the extraction request")
+
+    monkeypatch.setattr("app.pipeline.nodes.research.research", fake_research)
+    monkeypatch.setattr("app.pipeline.nodes.research.extract", boom)
+
+    state, usage = research_node(_state(), llm_client=object())
+
+    assert state.failed_node == "research"
+    assert state.brief is None
+    assert usage.input_tokens == 2
+    assert usage.web_searches == 2

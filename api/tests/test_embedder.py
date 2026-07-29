@@ -131,6 +131,21 @@ def test_voyage_honours_retry_after_header():
     assert slept == [12.0]
 
 
+def test_voyage_caps_an_oversized_retry_after_header():
+    """A server asking for an hour would stall the import with no output; the cap still applies."""
+    calls = {"n": 0}
+    slept: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(429, headers={"Retry-After": "3600"}, json={})
+        return _ok(["hello"])
+
+    VoyageEmbedder(client=_mock_voyage(handler), sleep=slept.append).embed(["hello"])
+    assert slept == [VoyageEmbedder.BACKOFF_CAP_SECONDS]
+
+
 def test_voyage_gives_up_after_max_retries():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(429, json={})

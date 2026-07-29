@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 type RunEvent = {
@@ -22,6 +22,9 @@ export default function RunsPage() {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sourceRef = useRef<EventSource | null>(null);
+
+  // Without this the server keeps polling the database until its deadline after the user navigates away.
+  useEffect(() => () => sourceRef.current?.close(), []);
 
   async function start() {
     setError(null);
@@ -46,6 +49,12 @@ export default function RunsPage() {
       sourceRef.current = stream;
       stream.onmessage = (message) => {
         const event = JSON.parse(message.data) as RunEvent;
+        if (event.type === "stream.timeout") {
+          stream.close();
+          setRunning(false);
+          setError("stopped watching after 15 minutes; the run may still be executing");
+          return;
+        }
         setEvents((prev) => [...prev, event]);
         if (TERMINAL.has(event.type)) {
           stream.close();
