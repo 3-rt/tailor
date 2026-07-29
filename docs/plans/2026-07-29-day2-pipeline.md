@@ -1172,7 +1172,7 @@ git commit -m "feat: ingest node parsing JD fields with structured outputs"
 
 Two calls: a bounded web search producing prose, then one structured-output call shaping that prose into `ResearchBrief`. Splitting them keeps the search loop free to reason while still landing typed output.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `api/tests/test_research.py`:
 
@@ -1256,12 +1256,12 @@ def test_research_node_records_failure_on_state(monkeypatch):
     assert usage.input_tokens == 0
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `cd api && uv run pytest tests/test_research.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'app.pipeline.nodes.research'`
 
-- [ ] **Step 3: Write the research node**
+- [x] **Step 3: Write the research node**
 
 Create `api/app/pipeline/nodes/research.py`:
 
@@ -1309,12 +1309,12 @@ def research_node(state: JobState, llm_client) -> tuple[JobState, Usage]:
     return state.model_copy(update={"brief": brief, "failed_node": None, "error": None}), search_usage + shape_usage
 ```
 
-- [ ] **Step 4: Run the tests**
+- [x] **Step 4: Run the tests**
 
 Run: `cd api && uv run pytest tests/test_research.py -v`
 Expected: PASS, 4 tests.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add api/app/pipeline/nodes/research.py api/tests/test_research.py
