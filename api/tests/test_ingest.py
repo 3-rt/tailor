@@ -4,7 +4,13 @@ import httpx
 import pytest
 
 from app.pipeline.llm import LLMError
-from app.pipeline.nodes.ingest import MAX_REDIRECTS, BlockedURL, fetch_url, ingest_node
+from app.pipeline.nodes.ingest import (
+    MAX_BODY_BYTES,
+    MAX_REDIRECTS,
+    BlockedURL,
+    fetch_url,
+    ingest_node,
+)
 from app.pipeline.state import JobState, ParsedJD, Question
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -122,6 +128,21 @@ def test_ingest_records_the_failure_on_state(monkeypatch):
     assert usage.input_tokens == 0
 
 
+def test_ingest_records_a_non_llm_failure_on_state(monkeypatch):
+    """An SDK rate limit is not an LLMError, and this node promises that nothing escapes it."""
+
+    def boom(*a, **kw):
+        raise RuntimeError("429 rate limited")
+
+    monkeypatch.setattr("app.pipeline.nodes.ingest.extract", boom)
+    state, usage = ingest_node(_state(), llm_client=object())
+
+    assert state.failed_node == "ingest"
+    assert "429 rate limited" in state.error
+    assert state.parsed is None
+    assert usage.input_tokens == 0
+
+
 def test_fetch_url_strips_html_to_text(monkeypatch):
     _resolves_to(monkeypatch, PUBLIC_IP)
 
@@ -188,6 +209,70 @@ def test_fetch_url_caps_redirect_hops(monkeypatch):
             "https://boards.example/jobs/0", client=httpx.Client(transport=httpx.MockTransport(handler))
         )
     assert hops["n"] == MAX_REDIRECTS + 1
+
+
+def test_fetch_url_refuses_a_body_over_the_ceiling(monkeypatch):
+    """A timeout bounds time, not bytes, so an oversized page would otherwise land whole in the prompt."""
+    _resolves_to(monkeypatch, PUBLIC_IP)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="x" * (MAX_BODY_BYTES + 1))
+
+    with pytest.raises(BlockedURL):
+        fetch_url(
+            "https://boards.example/jobs/1", client=httpx.Client(transport=httpx.MockTransport(handler))
+        )
+
+
+def test_fetch_url_refuses_an_oversized_body_with_no_content_length(monkeypatch):
+    """A chunked response declares no length, so the ceiling has to hold while streaming as well."""
+    _resolves_to(monkeypatch, PUBLIC_IP)
+    sent = {"bytes": 0}
+
+    def chunks():
+        while sent["bytes"] <= MAX_BODY_BYTES:
+            sent["bytes"] += 65536
+            yield b"x" * 65536
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=chunks(), headers={"content-type": "text/html"})
+
+    with pytest.raises(BlockedURL):
+        fetch_url(
+            "https://boards.example/jobs/1", client=httpx.Client(transport=httpx.MockTransport(handler))
+        )
+
+
+def test_fetch_url_refuses_a_non_text_body(monkeypatch):
+    """A posting url that actually serves a pdf would otherwise be pasted into the prompt as binary."""
+    _resolves_to(monkeypatch, PUBLIC_IP)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"%PDF-1.7 \x00\x01binary", headers={"content-type": "application/pdf"})
+
+    with pytest.raises(BlockedURL):
+        fetch_url(
+            "https://boards.example/jobs/1.pdf", client=httpx.Client(transport=httpx.MockTransport(handler))
+        )
+
+
+def test_ingest_falls_back_to_raw_text_when_the_body_is_refused(monkeypatch):
+    """The size and content-type guards must degrade to paste like every other blocked fetch."""
+    parsed = ParsedJD(company="Acme", role="Engineer", requirements=[], questions=[])
+    stub = StubLLM(parsed)
+    monkeypatch.setattr("app.pipeline.nodes.ingest.extract", stub)
+    _resolves_to(monkeypatch, PUBLIC_IP)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"%PDF-1.7 binary", headers={"content-type": "application/pdf"})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    state = _state(source_kind="url", source_value="https://boards.example/jobs/1.pdf")
+    state, _ = ingest_node(state, llm_client=object(), http_client=http)
+
+    assert state.failed_node is None
+    assert "https://boards.example/jobs/1.pdf" in stub.prompts[0]
+    assert "%PDF" not in stub.prompts[0], "the refused body must not reach the prompt"
 
 
 def test_ingest_falls_back_to_raw_text_when_the_url_is_not_public(monkeypatch):

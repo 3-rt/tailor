@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.pipeline.events import Usage
-from app.pipeline.llm import LLMError, extract
+from app.pipeline.llm import extract
 from app.pipeline.state import JobState, ParsedJD
 
 INGEST_PROMPT = """Extract the structured fields from this job posting.
@@ -27,6 +27,11 @@ _TAGS = re.compile(r"<[^>]+>")
 _BLANK_LINES = re.compile(r"\n{3,}")
 
 MAX_REDIRECTS = 5
+# A posting is a page of prose. Anything past this is a scrape gone wrong, and the body ends up inside a
+# prompt, so the ceiling protects the worker's memory and the model's context window alike.
+MAX_BODY_BYTES = 2_000_000
+# text/* plus the one xhtml flavour boards actually serve. A pdf or an image is not a readable posting.
+TEXTUAL_MEDIA_TYPES = ("application/xhtml+xml",)
 
 
 class BlockedURL(httpx.HTTPError):
@@ -66,27 +71,63 @@ def _assert_public(url: str) -> None:
             raise BlockedURL(f"refusing to fetch {parts.hostname}: resolves to non-public address {ip}")
 
 
+def _assert_textual(resp: httpx.Response) -> None:
+    """Refuse a body the model cannot read as a posting.
+
+    A server that states no content-type is given the benefit of the doubt; the byte ceiling still
+    bounds whatever it sends.
+    """
+    media_type = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+    if media_type and not (media_type.startswith("text/") or media_type in TEXTUAL_MEDIA_TYPES):
+        raise BlockedURL(f"refusing to fetch {resp.url}: content-type {media_type} is not text")
+
+
+def _read_capped(resp: httpx.Response) -> str:
+    """Read a streamed body under the byte ceiling.
+
+    An oversized page is treated as blocked rather than truncated: half a posting parses into a
+    confidently wrong ParsedJD, whereas a blocked fetch falls back to the source text the user gave.
+    """
+    declared = resp.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+        raise BlockedURL(f"refusing to fetch {resp.url}: content-length {declared} exceeds {MAX_BODY_BYTES} bytes")
+
+    chunks: list[bytes] = []
+    size = 0
+    for chunk in resp.iter_bytes():
+        size += len(chunk)
+        if size > MAX_BODY_BYTES:
+            raise BlockedURL(f"refusing to fetch {resp.url}: body exceeds {MAX_BODY_BYTES} bytes")
+        chunks.append(chunk)
+    # resp.encoding falls back to utf-8 for a missing or unknown charset, so this cannot raise.
+    return b"".join(chunks).decode(resp.encoding or "utf-8", errors="replace")
+
+
 def fetch_url(url: str, client: httpx.Client | None = None) -> str:
     """Fetch a posting and reduce it to text. Raises on any transport, status, or policy error.
 
     Redirects are followed by hand and capped, because every hop is a new destination that has to
-    clear the same public-address check as the original url.
+    clear the same public-address check as the original url. The body is streamed under a byte
+    ceiling instead of being materialized whole, since a timeout bounds time and not size.
     """
     owned = client is None
     client = client or httpx.Client(timeout=20)
     try:
         for _ in range(MAX_REDIRECTS + 1):
             _assert_public(url)
-            resp = client.get(
+            with client.stream(
+                "GET",
                 url,
                 headers={"User-Agent": "Mozilla/5.0 (compatible; TailorBot/0.1)"},
                 follow_redirects=False,
-            )
-            if resp.has_redirect_location:
-                url = str(resp.next_request.url)
-                continue
-            resp.raise_for_status()
-            body = _SCRIPT_STYLE.sub(" ", resp.text)
+            ) as resp:
+                if resp.has_redirect_location:
+                    url = str(resp.next_request.url)
+                    continue
+                resp.raise_for_status()
+                _assert_textual(resp)
+                text = _read_capped(resp)
+            body = _SCRIPT_STYLE.sub(" ", text)
             body = _TAGS.sub("\n", body)
             return _BLANK_LINES.sub("\n\n", body).strip()
         raise BlockedURL(f"more than {MAX_REDIRECTS} redirects starting from {url}")
@@ -108,7 +149,10 @@ def ingest_node(state: JobState, llm_client, http_client: httpx.Client | None = 
 
     try:
         parsed, usage = extract(llm_client, INGEST_PROMPT.format(source=source), ParsedJD)
-    except LLMError as exc:
+    except Exception as exc:  # noqa: BLE001
+        # Deliberately blind: a rate limit or transport error from the SDK is not an LLMError, and
+        # letting one escape would hard-fail the run, which is exactly what this node promises never
+        # to do. run_pipeline's own boundary stays the backstop for anything worse.
         return state.model_copy(update={"failed_node": "ingest", "error": str(exc)}), Usage.zero()
 
     return state.model_copy(update={"parsed": parsed, "failed_node": None, "error": None}), usage

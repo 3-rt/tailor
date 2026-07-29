@@ -63,8 +63,9 @@ def run_pipeline(session: Session, job: Job, llm_client) -> JobState:
         try:
             state, usage = runners[name](state, llm_client)
         except Exception as exc:
-            # Nodes only turn LLMError into state; anything else escapes. The SSE contract is that a run
-            # always ends on a terminal frame, so record one before process_one rolls back and re-raises.
+            # A node that keeps its contract turns failures into state, so reaching here means the node
+            # itself broke. The SSE contract is that a run always ends on a terminal frame, so record one
+            # before process_one rolls back and re-raises.
             record_event(
                 session,
                 job.id,
@@ -89,6 +90,10 @@ def run_pipeline(session: Session, job: Job, llm_client) -> JobState:
         record_event(session, job.id, "node.finished", node=name, usage=usage, duration_ms=duration_ms)
         session.commit()
 
+    # claim() moved the job to `running`, and a rerun whose nodes were all satisfied by the checkpoint
+    # skips every save_checkpoint above. Writing the terminal status here is what keeps such a run from
+    # stranding the job outside RUNNABLE forever.
+    save_checkpoint(session, state, status=STATUS_AFTER[NODES[-1][0]])
     record_event(session, job.id, "run.finished")
     session.commit()
     return state

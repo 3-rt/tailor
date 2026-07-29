@@ -1,5 +1,5 @@
 from app.pipeline.events import Usage
-from app.pipeline.llm import LLMError, extract, research
+from app.pipeline.llm import extract, research
 from app.pipeline.state import JobState, ResearchBrief
 
 RESEARCH_PROMPT = """Research the company {company} for a candidate applying to the role of {role}.
@@ -35,7 +35,10 @@ def research_node(state: JobState, llm_client) -> tuple[JobState, Usage]:
             RESEARCH_PROMPT.format(company=state.parsed.company, role=state.parsed.role),
         )
         brief, shape_usage = extract(llm_client, BRIEF_PROMPT.format(findings=findings), ResearchBrief)
-    except LLMError as exc:
+    except Exception as exc:  # noqa: BLE001
+        # Deliberately blind: a rate limit or transport error from the SDK is not an LLMError, and
+        # letting one escape would break this node's contract and discard the web searches the first
+        # call already billed. run_pipeline's own boundary stays the backstop for anything worse.
         return state.model_copy(update={"failed_node": "research", "error": str(exc)}), search_usage
 
     # Sources come from the search results, never from generation, so a citation always points at a real page.

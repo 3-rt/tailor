@@ -95,3 +95,26 @@ def test_research_node_keeps_search_spend_when_the_brief_call_fails(monkeypatch)
     assert state.brief is None
     assert usage.input_tokens == 2
     assert usage.web_searches == 2
+
+
+def test_research_node_records_a_non_llm_failure_on_state(monkeypatch):
+    """A rate limit or transport error from the SDK is not an LLMError, but the node still must not raise.
+
+    The searches the first call made were billed, so their usage has to survive the failure too.
+    """
+
+    def fake_research(client, prompt, **kw):
+        return "findings", ["https://a.example"], _usage(2)
+
+    def boom(*a, **kw):
+        raise RuntimeError("429 rate limited")
+
+    monkeypatch.setattr("app.pipeline.nodes.research.research", fake_research)
+    monkeypatch.setattr("app.pipeline.nodes.research.extract", boom)
+
+    state, usage = research_node(_state(), llm_client=object())
+
+    assert state.failed_node == "research"
+    assert "429 rate limited" in state.error
+    assert state.brief is None
+    assert usage.web_searches == 2, "billed web searches must survive a non-LLMError failure"

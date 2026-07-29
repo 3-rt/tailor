@@ -4,6 +4,7 @@ from app.models import Event, Job
 from app.pipeline.events import Usage
 from app.pipeline.graph import run_pipeline
 from app.pipeline.state import ParsedJD, ResearchBrief
+from app.queue import RUNNABLE
 
 
 def _usage(n=1):
@@ -165,3 +166,45 @@ def test_run_pipeline_resumes_from_a_checkpoint(session, monkeypatch):
     assert ran == [], "ingest must be skipped when the checkpoint already has a parsed JD"
     assert state.brief is not None
     assert job.status == "researched"
+
+
+def test_run_pipeline_leaves_a_fully_checkpointed_rerun_claimable(session, monkeypatch):
+    """`researched` is runnable, so POST /jobs/{id}/run can replay a finished job.
+
+    Every node is then satisfied by the checkpoint and skipped, so the terminal checkpoint is the only
+    thing that can move the row back out of the `running` claim() set on it.
+    """
+    ran = []
+
+    def should_not_run(s, c):
+        ran.append("node")
+        return s, Usage.zero()
+
+    _patch_nodes(monkeypatch, ingest=should_not_run, research=should_not_run)
+
+    job = _job(
+        session,
+        status="running",
+        company="Acme",
+        role="Engineer",
+        state={
+            "job_id": "placeholder",
+            "source_kind": "text",
+            "source_value": "raw jd",
+            "parsed": {"company": "Acme", "role": "Engineer", "requirements": [], "questions": []},
+            "brief": {"summary": "Acme builds robots."},
+            "failed_node": None,
+            "error": None,
+        },
+    )
+
+    run_pipeline(session, job, llm_client=object())
+    session.commit()
+    session.expire(job)
+
+    assert ran == [], "both nodes are already satisfied by the checkpoint"
+    assert job.status == "researched", "a rerun must not strand the job in `running`"
+    assert job.status in RUNNABLE, "the job has to stay claimable for the next run"
+
+    events = session.scalars(select(Event).where(Event.job_id == job.id).order_by(Event.id)).all()
+    assert [e.type for e in events][-1] == "run.finished"
