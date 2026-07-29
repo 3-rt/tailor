@@ -68,7 +68,7 @@ Stop. Write what you tried and what failed into `docs/notes/day2-blockers.md`, c
 
 `Event.id` is a monotonic bigserial rather than a UUID on purpose: it is the SSE replay cursor, and clients resume with `after_id`. Token columns are nullable because only node-completion events carry usage.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `api/tests/test_models.py`:
 
@@ -116,12 +116,12 @@ def test_job_state_stores_nested_json(session):
 
 Add the imports the file needs at its top: `from sqlalchemy import select` and extend the existing `app.models` import to include `Event` and `Job`.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `cd api && uv run pytest tests/test_models.py -v`
 Expected: FAIL with `ImportError: cannot import name 'Job' from 'app.models'`
 
-- [ ] **Step 3: Add the models**
+- [x] **Step 3: Add the models**
 
 Append to `api/app/models.py`:
 
@@ -163,7 +163,7 @@ class Event(Base):
 
 Extend the SQLAlchemy imports at the top of the file to `from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, Text, func` and add `from sqlalchemy.dialects.postgresql import JSONB, UUID`.
 
-- [ ] **Step 4: Write the migration**
+- [x] **Step 4: Write the migration**
 
 Create `api/alembic/versions/0002_jobs_and_events.py`:
 
@@ -221,7 +221,7 @@ def downgrade() -> None:
     op.drop_table("jobs")
 ```
 
-- [ ] **Step 5: Truncate the new tables between tests**
+- [x] **Step 5: Truncate the new tables between tests**
 
 In `api/tests/conftest.py`, replace the truncate line inside the `session` fixture:
 
@@ -231,12 +231,12 @@ In `api/tests/conftest.py`, replace the truncate line inside the `session` fixtu
 
 `RESTART IDENTITY` resets the `events.id` sequence so cursor assertions are stable across tests.
 
-- [ ] **Step 6: Run the tests**
+- [x] **Step 6: Run the tests**
 
 Run: `cd api && uv run pytest tests/test_models.py -v`
 Expected: PASS. The `test_engine` fixture runs `alembic upgrade head`, which picks up `0002`.
 
-- [ ] **Step 7: Apply the migration to the dev database and commit**
+- [x] **Step 7: Apply the migration to the dev database and commit**
 
 ```bash
 cd api && uv run alembic upgrade head
