@@ -1,8 +1,17 @@
 import pytest
+import redis as redis_lib
 
 from app.models import Job
 from app.pipeline.state import JobState
-from app.queue import QUEUE_KEY, claim, dequeue, enqueue, process_one
+from app.queue import (
+    BLOCK_SECONDS,
+    QUEUE_KEY,
+    claim,
+    dequeue,
+    enqueue,
+    get_redis,
+    process_one,
+)
 
 
 class FakeRedis:
@@ -42,6 +51,27 @@ def test_enqueue_writes_to_the_shared_key():
     redis = FakeRedis()
     enqueue(redis, "job-1")
     assert redis.lists[QUEUE_KEY] == ["job-1"]
+
+
+def test_the_socket_read_timeout_outlasts_the_blocking_pop():
+    """redis-py 8 defaults socket_timeout to 5s, which is exactly how long brpop blocks.
+
+    Left alone, the socket read times out before the server answers an empty queue and the worker
+    crashes once per poll. Constructing the client does not connect, so this stays offline.
+    """
+    client = get_redis()
+    socket_timeout = client.connection_pool.connection_kwargs["socket_timeout"]
+    assert socket_timeout > BLOCK_SECONDS
+
+
+def test_dequeue_treats_a_socket_read_timeout_as_an_empty_queue():
+    """A read timeout during a blocking pop means nothing was popped, not that the worker should die."""
+
+    class TimingOutRedis:
+        def brpop(self, key, timeout=0):
+            raise redis_lib.TimeoutError("Timeout reading from socket")
+
+    assert dequeue(TimingOutRedis()) is None
 
 
 def test_claim_moves_the_job_out_of_a_runnable_status(session):

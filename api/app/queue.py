@@ -10,17 +10,30 @@ from app.pipeline.graph import run_pipeline
 QUEUE_KEY = "tailor:runs"
 RUNNABLE = ("saved", "failed", "researched")
 
+# How long one blocking pop waits on the server for a job to arrive.
+BLOCK_SECONDS = 5
+# redis-py 8 defaults socket_timeout to 5s, so a 5s blocking pop races its own socket read and loses.
+# The read timeout has to outlast the block, with margin, or every empty poll raises.
+SOCKET_TIMEOUT_SECONDS = BLOCK_SECONDS + 5
+
 
 def get_redis() -> redis_lib.Redis:
-    return redis_lib.Redis.from_url(settings.redis_url, decode_responses=True)
+    return redis_lib.Redis.from_url(
+        settings.redis_url, decode_responses=True, socket_timeout=SOCKET_TIMEOUT_SECONDS
+    )
 
 
 def enqueue(redis_client, job_id: str) -> None:
     redis_client.lpush(QUEUE_KEY, str(job_id))
 
 
-def dequeue(redis_client, timeout: int = 5) -> str | None:
-    item = redis_client.brpop(QUEUE_KEY, timeout=timeout)
+def dequeue(redis_client, timeout: int = BLOCK_SECONDS) -> str | None:
+    try:
+        item = redis_client.brpop(QUEUE_KEY, timeout=timeout)
+    except redis_lib.TimeoutError:
+        # A read timeout during a blocking pop means nothing was popped. Treat it as an empty queue
+        # so a slow round trip makes the worker poll again rather than crash.
+        return None
     if item is None:
         return None
     _, job_id = item
