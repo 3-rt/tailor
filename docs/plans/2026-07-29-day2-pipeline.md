@@ -918,7 +918,7 @@ git commit -m "feat: claude client wrapper with structured extraction and bounde
 
 A URL that cannot be fetched falls back to treating `source_value` as the JD text, because paste is first-class and many boards block scrapers (spec section 2.1).
 
-- [ ] **Step 1: Create the fixtures**
+- [x] **Step 1: Create the fixtures**
 
 `api/tests/fixtures/jd_with_questions.txt`:
 
@@ -952,7 +952,7 @@ Requirements:
 - Go or Python
 ```
 
-- [ ] **Step 2: Write the failing test**
+- [x] **Step 2: Write the failing test**
 
 Create `api/tests/test_ingest.py`:
 
@@ -1076,12 +1076,12 @@ def test_fetch_url_strips_html_to_text():
     assert "color:red" not in text and "x=1" not in text
 ```
 
-- [ ] **Step 3: Run test to verify it fails**
+- [x] **Step 3: Run test to verify it fails**
 
 Run: `cd api && uv run pytest tests/test_ingest.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'app.pipeline.nodes'`
 
-- [ ] **Step 4: Write the ingest node**
+- [x] **Step 4: Write the ingest node**
 
 Create `api/app/pipeline/nodes/__init__.py` empty, then `api/app/pipeline/nodes/ingest.py`:
 
@@ -1146,12 +1146,12 @@ def ingest_node(state: JobState, llm_client, http_client: httpx.Client | None = 
     return state.model_copy(update={"parsed": parsed, "failed_node": None, "error": None}), usage
 ```
 
-- [ ] **Step 5: Run the tests**
+- [x] **Step 5: Run the tests**
 
 Run: `cd api && uv run pytest tests/test_ingest.py -v`
 Expected: PASS, 6 tests.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add api/app/pipeline/nodes api/tests/test_ingest.py api/tests/fixtures

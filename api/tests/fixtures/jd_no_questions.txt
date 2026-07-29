@@ -1,0 +1,8 @@
+Platform Engineer - Beta Corp (New York, NY)
+
+Beta Corp is hiring a platform engineer to run our Kubernetes fleet.
+
+Requirements:
+- Kubernetes in production
+- Terraform
+- Go or Python
