@@ -18,6 +18,8 @@ The connector imported setup documentation rather than engineering substance: `S
 
 Fix: skip setup, prerequisites, and troubleshooting sections at import, or drop the connector to master.md-only. The connector is already item 4 in the pre-agreed cut order in spec section 8, so cutting it is sanctioned rather than a concession.
 
+Once filtering exists, add `3-rt/solpredict` as a second repo (Basil asked 2026-07-29). No code change is needed: `import-github --repo` already namespaces `source_ref` per repo, and the stale-entry cleanup only touches that repo's prefix, so a second import is purely additive. SolPredict's docs are a better fit than Lattice's, carrying `architecture.md`, `ml-pipeline.md`, `models.md`, and `api-reference.md` rather than setup instructions. Importing it before the filter lands would just add more noise to hand-verify.
+
 ## Silent library wipe on an unreachable repo (latent, no trigger today)
 
 `_get` in `api/app/library/github.py` treats 404 as absence and returns None, which is correct for an optional `docs/` folder but wrong for the repo itself. A private repo fetched without a token also returns 404, so `fetch_repo_docs` returns empty, and `sync_chunks` in `api/app/library/importer.py` then falls through to `true()` in its stale-entry cleanup and deletes every entry under the prefix. Cannot bite while `3-rt/lattice` is public.
