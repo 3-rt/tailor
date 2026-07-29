@@ -258,7 +258,7 @@ git commit -m "feat: jobs and events tables with monotonic event cursor"
 - Consumes: nothing from earlier tasks.
 - Produces: `Question(text: str, word_limit: int | None, char_limit: int | None)`, `ParsedJD(company: str, role: str, location: str | None, requirements: list[str], questions: list[Question])`, `ResearchBrief(summary: str, product: str | None, funding: str | None, stack: list[str], recent_news: list[str], sources: list[str])`, `JobState(job_id: str, source_kind: str, source_value: str, parsed: ParsedJD | None, brief: ResearchBrief | None, failed_node: str | None, error: str | None)`. `JobState.model_dump(mode="json")` produces the dict written to `jobs.state`; `JobState.model_validate(dict)` reads it back.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `api/tests/test_state.py`:
 
@@ -319,12 +319,12 @@ def test_source_kind_is_constrained():
         JobState(job_id="x", source_kind="carrier_pigeon", source_value="v")
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `cd api && uv run pytest tests/test_state.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'app.pipeline'`
 
-- [ ] **Step 3: Write the state module**
+- [x] **Step 3: Write the state module**
 
 Create `api/app/pipeline/__init__.py` as an empty file, then `api/app/pipeline/state.py`:
 
@@ -376,12 +376,12 @@ class JobState(BaseModel):
     error: str | None = None
 ```
 
-- [ ] **Step 4: Run the tests**
+- [x] **Step 4: Run the tests**
 
 Run: `cd api && uv run pytest tests/test_state.py -v`
 Expected: PASS, 5 tests.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add api/app/pipeline api/tests/test_state.py
