@@ -2415,11 +2415,11 @@ git commit -m "feat: bare run page streaming live pipeline progress over SSE"
 
 Do this once all ten tasks are ticked. It is the last thing you do today.
 
-- [ ] **Commit everything outstanding.** `git status --short` must come back empty. Loose work-in-progress never reaches the gate, so if anything is uncommitted, commit it now with a real message describing what it is.
+- [x] **Commit everything outstanding.** `git status --short` must come back empty. Loose work-in-progress never reaches the gate, so if anything is uncommitted, commit it now with a real message describing what it is.
 
-- [ ] **Confirm the baseline is green before gating:** `cd api && uv run pytest -q && uv run ruff check .`. Do not start the gate on a red suite; fix it first.
+- [x] **Confirm the baseline is green before gating:** `cd api && uv run pytest -q && uv run ruff check .`. Do not start the gate on a red suite; fix it first.
 
-- [ ] **Confirm the real end-to-end run happened** (Task 10 step 4) and that the brief carried genuine source URLs rather than an empty list. If it did not, that is a blocker, not a thing to gate around.
+- [x] **Confirm the real end-to-end run happened** (Task 10 step 4) and that the brief carried genuine source URLs rather than an empty list. If it did not, that is a blocker, not a thing to gate around.
 
 - [ ] **Run the no-mistakes gate.** Invoke the `no-mistakes` skill via the Skill tool (equivalently `/no-mistakes`). Do not hand-roll this as a bare `git push no-mistakes day2-pipeline` - the skill runs the full pipeline: AI code review, tests, lint, docs, the push, the PR, and CI. Let it finish.
 
