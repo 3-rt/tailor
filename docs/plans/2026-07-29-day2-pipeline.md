@@ -1613,7 +1613,7 @@ git commit -m "feat: checkpointed pipeline graph with resume and per-node events
 
 `claim` is the idempotency guard: it moves the job out of a runnable status inside the transaction, so a duplicate queue entry finds nothing to do and returns `None`.
 
-- [ ] **Step 1: Add the dependency and the compose service**
+- [x] **Step 1: Add the dependency and the compose service**
 
 Add `"redis>=5.0",` to `dependencies` in `api/pyproject.toml` and run `cd api && uv sync`.
 
@@ -1636,7 +1636,7 @@ In `docker-compose.yml`, add a `worker` service that mirrors the existing `api` 
 
 Match the exact key names and indentation already used by the `api` service in that file.
 
-- [ ] **Step 2: Write the failing test**
+- [x] **Step 2: Write the failing test**
 
 Create `api/tests/test_queue.py`:
 
@@ -1748,12 +1748,12 @@ def test_process_one_marks_the_job_failed_when_the_pipeline_raises(session, monk
     assert session.get(Job, job.id).status == "failed", "a crashed run must not leave the job stuck in running"
 ```
 
-- [ ] **Step 3: Run test to verify it fails**
+- [x] **Step 3: Run test to verify it fails**
 
 Run: `cd api && uv run pytest tests/test_queue.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'app.queue'`
 
-- [ ] **Step 4: Write the queue module**
+- [x] **Step 4: Write the queue module**
 
 Create `api/app/queue.py`:
 
@@ -1831,7 +1831,7 @@ def process_one(session: Session, redis_client, llm_client) -> bool:
     return True
 ```
 
-- [ ] **Step 5: Write the worker entrypoint**
+- [x] **Step 5: Write the worker entrypoint**
 
 Create `api/app/worker.py`:
 
@@ -1867,12 +1867,12 @@ if __name__ == "__main__":
     main()
 ```
 
-- [ ] **Step 6: Run the tests**
+- [x] **Step 6: Run the tests**
 
 Run: `cd api && uv run pytest tests/test_queue.py -v`
 Expected: PASS, 9 tests.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 cd api && uv run ruff check .
