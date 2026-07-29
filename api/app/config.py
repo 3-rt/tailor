@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     fake_embeddings: bool = False
     github_library_repo: str = ""
     github_token: str = ""
+    anthropic_api_key: str = ""
+    anthropic_model: str = "claude-opus-5"
 
     model_config = {"env_file": "../.env", "extra": "ignore"}
 

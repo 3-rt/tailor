@@ -629,7 +629,7 @@ git commit -m "feat: event recorder capturing per-node token usage and latency"
 
 Both helpers take the client as an argument so tests inject a fake and never touch the network.
 
-- [ ] **Step 1: Add the dependency and settings**
+- [x] **Step 1: Add the dependency and settings**
 
 In `api/pyproject.toml`, add `"anthropic>=0.70",` to `dependencies`. In `api/app/config.py`, add these two fields to `Settings`:
 
@@ -640,7 +640,7 @@ In `api/pyproject.toml`, add `"anthropic>=0.70",` to `dependencies`. In `api/app
 
 Then run `cd api && uv sync`.
 
-- [ ] **Step 2: Write the failing test**
+- [x] **Step 2: Write the failing test**
 
 Create `api/tests/test_llm.py`:
 
@@ -787,12 +787,12 @@ def test_research_raises_on_refusal():
         research(client, "research Acme")
 ```
 
-- [ ] **Step 3: Run test to verify it fails**
+- [x] **Step 3: Run test to verify it fails**
 
 Run: `cd api && uv run pytest tests/test_llm.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'app.pipeline.llm'`
 
-- [ ] **Step 4: Write the LLM module**
+- [x] **Step 4: Write the LLM module**
 
 Create `api/app/pipeline/llm.py`:
 
@@ -888,12 +888,12 @@ def _sources_of(resp) -> list[str]:
     return urls
 ```
 
-- [ ] **Step 5: Run the tests**
+- [x] **Step 5: Run the tests**
 
 Run: `cd api && uv run pytest tests/test_llm.py -v`
 Expected: PASS, 7 tests.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 cd api && uv run ruff check .
