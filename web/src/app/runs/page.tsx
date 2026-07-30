@@ -13,6 +13,27 @@ type RunEvent = {
   duration_ms: number | null;
 };
 
+type Citation = { claim: string; entry_id: string; source_ref: string };
+
+type DraftOut = {
+  id: string;
+  question: string;
+  answer: string;
+  citations: Citation[];
+  unsupported_claims: string[];
+  over_limit: boolean;
+};
+
+type Artifacts = {
+  resume: {
+    rationale: string | null;
+    dropped: string[];
+    pdf_available: boolean;
+    compile_error: string | null;
+  } | null;
+  drafts: DraftOut[];
+};
+
 const TERMINAL = new Set(["run.finished", "run.failed"]);
 
 export default function RunsPage() {
@@ -21,6 +42,7 @@ export default function RunsPage() {
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [artifacts, setArtifacts] = useState<Artifacts | null>(null);
   const sourceRef = useRef<EventSource | null>(null);
 
   // Without this the server keeps polling the database until its deadline after the user navigates away.
@@ -29,6 +51,7 @@ export default function RunsPage() {
   async function start() {
     setError(null);
     setEvents([]);
+    setArtifacts(null);
     setRunning(true);
     sourceRef.current?.close();
 
@@ -59,6 +82,10 @@ export default function RunsPage() {
         if (TERMINAL.has(event.type)) {
           stream.close();
           setRunning(false);
+          fetch(`/api/jobs/${job.id}/artifacts`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then(setArtifacts)
+            .catch(() => setArtifacts(null));
         }
       };
       stream.onerror = () => {
@@ -117,6 +144,61 @@ export default function RunsPage() {
           </li>
         ))}
       </ol>
+
+      {artifacts?.resume && (
+        <section className="flex flex-col gap-2 rounded-md border p-4">
+          <h2 className="font-medium">Tailored resume</h2>
+          {artifacts.resume.rationale && (
+            <p className="text-muted-foreground text-sm">{artifacts.resume.rationale}</p>
+          )}
+          {artifacts.resume.pdf_available && jobId ? (
+            <a
+              className="text-sm underline"
+              href={`/api/jobs/${jobId}/resume.pdf`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open the compiled PDF
+            </a>
+          ) : (
+            <p className="text-sm text-amber-600">
+              Compile failed, the .tex and the bullet plan were kept:{" "}
+              {artifacts.resume.compile_error}
+            </p>
+          )}
+          {artifacts.resume.dropped.length > 0 && (
+            <ul className="text-muted-foreground list-disc pl-5 text-xs">
+              {artifacts.resume.dropped.map((reason) => (
+                <li key={reason}>Dropped: {reason}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {artifacts?.drafts.map((draft) => (
+        <section key={draft.id} className="flex flex-col gap-2 rounded-md border p-4">
+          <h2 className="font-medium">{draft.question}</h2>
+          <p className="text-sm whitespace-pre-wrap">{draft.answer}</p>
+          {draft.over_limit && (
+            <p className="text-sm text-amber-600">Over the stated limit.</p>
+          )}
+          <ul className="text-muted-foreground list-disc pl-5 text-xs">
+            {draft.citations.map((c) => (
+              <li key={`${c.entry_id}-${c.claim}`}>
+                {c.claim} <span className="font-mono">{c.source_ref}</span>
+              </li>
+            ))}
+          </ul>
+          {draft.unsupported_claims.length > 0 && (
+            <ul className="list-disc pl-5 text-xs text-red-600">
+              {draft.unsupported_claims.map((claim) => (
+                <li key={claim}>Unsourced: {claim}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ))}
     </main>
   );
 }

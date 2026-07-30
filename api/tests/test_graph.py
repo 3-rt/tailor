@@ -5,7 +5,13 @@ from app.pipeline import graph as graph_module
 from app.pipeline.deps import NodeDeps
 from app.pipeline.events import Usage
 from app.pipeline.graph import run_pipeline
-from app.pipeline.state import ParsedJD, ResearchBrief
+from app.pipeline.state import (
+    BulletPlan,
+    ParsedJD,
+    PlannedBullet,
+    PlannedProject,
+    ResearchBrief,
+)
 from app.queue import RUNNABLE
 
 
@@ -20,20 +26,50 @@ def _job(session, **kw) -> Job:
     return job
 
 
-def _patch_nodes(monkeypatch, ingest=None, research=None):
+def _patch_nodes(monkeypatch, ingest=None, research=None, tailor=None, draft=None):
     parsed = ParsedJD(company="Acme", role="Engineer", requirements=[], questions=[])
     brief = ResearchBrief(summary="Acme builds robots.")
-    monkeypatch.setattr(
-        "app.pipeline.graph.ingest_node",
+    plan = BulletPlan(
+        rationale="fit",
+        projects=[
+            PlannedProject(
+                name="Lattice",
+                stack="TypeScript",
+                dates="2026",
+                bullets=[
+                    PlannedBullet(
+                        text="Shipped a router",
+                        entry_id="e1",
+                    )
+                ],
+            )
+        ],
+    )
+    monkeypatch.setitem(
+        graph_module.RUNNERS,
+        "ingest",
         ingest or (lambda s, c: (s.model_copy(update={"parsed": parsed}), _usage())),
     )
-    monkeypatch.setattr(
-        "app.pipeline.graph.research_node",
+    monkeypatch.setitem(
+        graph_module.RUNNERS,
+        "research",
         research or (lambda s, c: (s.model_copy(update={"brief": brief}), _usage(2))),
+    )
+    monkeypatch.setitem(
+        graph_module.RUNNERS,
+        "tailor",
+        tailor
+        or (lambda s, c: (s.model_copy(update={"plan": plan}), _usage(3))),
+    )
+    monkeypatch.setitem(
+        graph_module.RUNNERS,
+        "draft",
+        draft
+        or (lambda s, c: (s.model_copy(update={"answers": []}), _usage(4))),
     )
 
 
-def test_run_pipeline_walks_both_nodes_and_lands_researched(session, monkeypatch):
+def test_run_pipeline_walks_every_node_and_lands_drafted(session, monkeypatch):
     _patch_nodes(monkeypatch)
     job = _job(session)
 
@@ -43,7 +79,9 @@ def test_run_pipeline_walks_both_nodes_and_lands_researched(session, monkeypatch
 
     assert state.parsed.company == "Acme"
     assert state.brief.summary == "Acme builds robots."
-    assert job.status == "researched"
+    assert state.plan is not None
+    assert state.answers == []
+    assert job.status == "drafted"
     assert job.company == "Acme"
     assert job.state["brief"]["summary"] == "Acme builds robots."
 
@@ -77,6 +115,10 @@ def test_run_pipeline_emits_an_event_stream(session, monkeypatch):
         ("node.finished", "ingest"),
         ("node.started", "research"),
         ("node.finished", "research"),
+        ("node.started", "tailor"),
+        ("node.finished", "tailor"),
+        ("node.started", "draft"),
+        ("node.finished", "draft"),
         ("run.finished", None),
     ]
 
@@ -145,6 +187,9 @@ def test_run_pipeline_stops_and_marks_failed_when_a_node_reports_an_error(sessio
     types = [e.type for e in events]
     assert "run.failed" in types
     assert "node.started" not in [e.type for e in events if e.node == "research"], "research must not run after ingest fails"
+    assert "node.started" not in [
+        e.type for e in events if e.node == "tailor"
+    ]
 
 
 def test_run_pipeline_resumes_from_a_checkpoint(session, monkeypatch):
@@ -183,7 +228,7 @@ def test_run_pipeline_resumes_from_a_checkpoint(session, monkeypatch):
 
     assert ran == [], "ingest must be skipped when the checkpoint already has a parsed JD"
     assert state.brief is not None
-    assert job.status == "researched"
+    assert job.status == "drafted"
 
 
 def test_run_pipeline_leaves_a_fully_checkpointed_rerun_claimable(session, monkeypatch):
@@ -198,7 +243,13 @@ def test_run_pipeline_leaves_a_fully_checkpointed_rerun_claimable(session, monke
         ran.append("node")
         return s, Usage.zero()
 
-    _patch_nodes(monkeypatch, ingest=should_not_run, research=should_not_run)
+    _patch_nodes(
+        monkeypatch,
+        ingest=should_not_run,
+        research=should_not_run,
+        tailor=should_not_run,
+        draft=should_not_run,
+    )
 
     job = _job(
         session,
@@ -211,6 +262,14 @@ def test_run_pipeline_leaves_a_fully_checkpointed_rerun_claimable(session, monke
             "source_value": "raw jd",
             "parsed": {"company": "Acme", "role": "Engineer", "requirements": [], "questions": []},
             "brief": {"summary": "Acme builds robots."},
+            "plan": {
+                "rationale": "fit",
+                "roles": [],
+                "projects": [],
+                "skills": [],
+                "dropped": [],
+            },
+            "answers": [],
             "failed_node": None,
             "error": None,
         },
@@ -220,9 +279,36 @@ def test_run_pipeline_leaves_a_fully_checkpointed_rerun_claimable(session, monke
     session.commit()
     session.expire(job)
 
-    assert ran == [], "both nodes are already satisfied by the checkpoint"
-    assert job.status == "researched", "a rerun must not strand the job in `running`"
+    assert ran == [], "every node is already satisfied by the checkpoint"
+    assert job.status == "drafted", "a rerun must not strand the job in `running`"
     assert job.status in RUNNABLE, "the job has to stay claimable for the next run"
 
     events = session.scalars(select(Event).where(Event.job_id == job.id).order_by(Event.id)).all()
     assert [e.type for e in events][-1] == "run.finished"
+
+
+def test_a_tailor_failure_stops_the_run_before_drafting(session, monkeypatch):
+    """Drafting without a resume is not a partial success, it is a run that has to be retried."""
+    _patch_nodes(
+        monkeypatch,
+        tailor=lambda s, c: (
+            s.model_copy(
+                update={"failed_node": "tailor", "error": "library empty"}
+            ),
+            Usage.zero(),
+        ),
+    )
+    job = _job(session)
+
+    state = run_pipeline(session, job, NodeDeps(llm=object()))
+    session.commit()
+    session.expire(job)
+
+    assert state.failed_node == "tailor"
+    assert job.status == "failed"
+    events = session.scalars(
+        select(Event).where(Event.job_id == job.id).order_by(Event.id)
+    ).all()
+    assert "node.started" not in [
+        e.type for e in events if e.node == "draft"
+    ]

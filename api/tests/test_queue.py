@@ -140,13 +140,17 @@ def test_recover_orphans_releases_jobs_a_dead_worker_left_in_flight(session):
     """A SIGKILL skips process_one's handler, and claim() would reject those rows forever."""
     running = _job(session, status="running")
     researching = _job(session, status="researching")
+    tailoring = _job(session, status="tailoring")
+    drafting = _job(session, status="drafting")
     session.commit()
 
-    assert recover_orphans(session) == 2
+    assert recover_orphans(session) == 4
 
     session.expire_all()
     assert session.get(Job, running.id).status == "failed"
     assert session.get(Job, researching.id).status == "failed"
+    assert session.get(Job, tailoring.id).status == "failed"
+    assert session.get(Job, drafting.id).status == "failed"
     assert claim(session, str(running.id)) is not None, "a recovered job must be retryable"
 
 

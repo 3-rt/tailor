@@ -2687,7 +2687,7 @@ git commit -m "feat: draft node with per-claim citations and stated limit enforc
 
 The status after a node names the stage now in progress, except for the last node which names the finished state. `researched` therefore stops being produced, but stays in `RUNNABLE` so a Day 2 era job sitting at `researched` can be re-run and continue into tailoring rather than being unclaimable forever.
 
-- [ ] **Step 1: Update the graph tests**
+- [x] **Step 1: Update the graph tests**
 
 In `api/tests/test_graph.py`, extend `_patch_nodes` to cover all four nodes and update the assertions:
 
@@ -2748,12 +2748,12 @@ def test_a_tailor_failure_stops_the_run_before_drafting(session, monkeypatch):
     assert "node.started" not in [e.type for e in events if e.node == "draft"]
 ```
 
-- [ ] **Step 2: Run the graph tests to verify they fail**
+- [x] **Step 2: Run the graph tests to verify they fail**
 
 Run: `cd api && uv run pytest tests/test_graph.py -q`
 Expected: FAIL with `AttributeError: <module 'app.pipeline.graph'> does not have the attribute 'tailor_node'`.
 
-- [ ] **Step 3: Wire the graph**
+- [x] **Step 3: Wire the graph**
 
 In `api/app/pipeline/graph.py`, add the two imports, extend the two tables, and replace `build_graph`:
 
@@ -2819,12 +2819,12 @@ IN_FLIGHT = ("running", "researching", "tailoring", "drafting")
 
 In `api/tests/test_queue.py`, extend `test_recover_orphans_releases_jobs_a_dead_worker_left_in_flight` to seed `tailoring` and `drafting` jobs too and expect `recover_orphans(session) == 4`.
 
-- [ ] **Step 4: Run the graph and queue tests**
+- [x] **Step 4: Run the graph and queue tests**
 
 Run: `cd api && uv run pytest tests/test_graph.py tests/test_queue.py -q`
 Expected: PASS.
 
-- [ ] **Step 5: Write the failing API tests**
+- [x] **Step 5: Write the failing API tests**
 
 Append to `api/tests/test_jobs_api.py`:
 
@@ -2966,12 +2966,12 @@ def _fake_pdf(out_dir, name="resume"):
 
 Add the imports the file now needs: `Chunk`, `FakeEmbedder`, `sync_chunks`, `LibraryEntry`, and `BulletPlan`, `PlannedBullet`, `PlannedProject`, `PlannedRole` from `app.pipeline.state`.
 
-- [ ] **Step 6: Run the API tests to verify they fail**
+- [x] **Step 6: Run the API tests to verify they fail**
 
 Run: `cd api && uv run pytest tests/test_jobs_api.py -q`
 Expected: FAIL with 404s on `/artifacts`, since the routes do not exist yet.
 
-- [ ] **Step 7: Add the two endpoints**
+- [x] **Step 7: Add the two endpoints**
 
 In `api/app/routes/jobs.py`, add `from pathlib import Path` and `from app.config import settings`, extend the existing `from fastapi.responses import StreamingResponse` to `from fastapi.responses import FileResponse, StreamingResponse`, and extend `from app.models import Event, Job` to `from app.models import Draft, Event, Job, ResumeVersion`. Then add the two routes, after `get_job`:
 
@@ -3033,12 +3033,12 @@ def get_resume_pdf(job_id: uuid.UUID, session: Session = Depends(get_session)) -
     return FileResponse(path, media_type="application/pdf", filename=f"resume-{job_id}.pdf")
 ```
 
-- [ ] **Step 8: Run the API tests to verify they pass**
+- [x] **Step 8: Run the API tests to verify they pass**
 
 Run: `cd api && uv run pytest tests/test_jobs_api.py -q`
 Expected: PASS.
 
-- [ ] **Step 9: Show the output on the run page**
+- [x] **Step 9: Show the output on the run page**
 
 In `web/src/app/runs/page.tsx`, add the artifact types, fetch them when the run reaches a terminal event, and render them below the event list.
 
@@ -3135,7 +3135,7 @@ cd web && npx tsc --noEmit && npm run lint 2>&1 | tail -10
 
 Expected: no type errors and no new lint errors.
 
-- [ ] **Step 10: Full suite, lint, commit**
+- [x] **Step 10: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .

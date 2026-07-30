@@ -14,10 +14,12 @@ from app.pipeline.graph import run_pipeline
 
 QUEUE_KEY = "tailor:runs"
 PROCESSING_KEY = "tailor:runs:processing"
-RUNNABLE = ("saved", "failed", "researched")
+# `researched` is no longer produced by the pipeline, but Day 2 era rows hold it and have to stay
+# claimable so a re-run continues them into tailoring rather than stranding them.
+RUNNABLE = ("saved", "failed", "researched", "drafted")
 # Statuses a job only holds while a worker is actively running it: claim() sets `running`, and
-# save_checkpoint sets `researching` between the two nodes.
-IN_FLIGHT = ("running", "researching")
+# save_checkpoint sets one of the stage names between nodes.
+IN_FLIGHT = ("running", "researching", "tailoring", "drafting")
 
 # How long one blocking pop waits on the server for a job to arrive.
 BLOCK_SECONDS = 5
