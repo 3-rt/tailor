@@ -753,7 +753,7 @@ git commit -m "feat: search returns source refs and full content, callers state 
 
 Both tables allow many rows per job because a re-run should produce a new version rather than overwrite the last one. There is no duplicate-row hazard on a crash-and-resume: the node flushes its insert and `_execute_node` commits the insert, the checkpoint and the event together, so either all three land or none do.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `api/tests/test_models.py`:
 
@@ -835,12 +835,12 @@ def test_artifacts_survive_a_job_delete_only_by_cascade(session):
 
 Extend the existing `app.models` import at the top of that file to include `Draft` and `ResumeVersion`.
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `cd api && uv run pytest tests/test_models.py -q`
 Expected: FAIL with `ImportError: cannot import name 'ResumeVersion' from 'app.models'`.
 
-- [ ] **Step 3: Add the migration**
+- [x] **Step 3: Add the migration**
 
 Create `api/alembic/versions/0003_resume_versions_and_drafts.py`:
 
@@ -894,7 +894,7 @@ def downgrade() -> None:
     op.drop_table("resume_versions")
 ```
 
-- [ ] **Step 4: Add the models and the artifacts setting**
+- [x] **Step 4: Add the models and the artifacts setting**
 
 Append to `api/app/models.py`:
 
@@ -949,12 +949,12 @@ In `api/tests/conftest.py`, extend the truncate so artifacts do not leak between
         s.execute(text("TRUNCATE library_entries, drafts, resume_versions, events, jobs RESTART IDENTITY CASCADE"))
 ```
 
-- [ ] **Step 5: Run the test to verify it passes**
+- [x] **Step 5: Run the test to verify it passes**
 
 Run: `cd api && uv run pytest tests/test_models.py -q`
 Expected: PASS. The `test_engine` fixture runs `alembic upgrade head`, so `0003` is applied automatically on the first test that touches the database.
 
-- [ ] **Step 6: Confirm the migration also applies to a fresh stack**
+- [x] **Step 6: Confirm the migration also applies to a fresh stack**
 
 ```bash
 cd api && uv run alembic upgrade head 2>&1 | tail -3
@@ -962,7 +962,7 @@ cd api && uv run alembic upgrade head 2>&1 | tail -3
 
 Expected: the `0002 -> 0003` line, or `Running upgrade` output ending clean. If the local dev database is already at head, this is a no-op and that is fine.
 
-- [ ] **Step 7: Full suite, lint, commit**
+- [x] **Step 7: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .
