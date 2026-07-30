@@ -2,11 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Implementation record:** The task snippets preserve the approved starting point. Current runtime contracts are owned by the implementation and its tests, including review fixes made after each task commit.
+
 **Goal:** A job posting pasted as a URL or raw text runs through a checkpointed two-stage agent pipeline (ingest -> research) on a background worker, streaming live progress to a bare web page.
 
-**Architecture:** A LangGraph `StateGraph` holds two nodes. Each node is deterministic Python making one focused Claude call: `ingest` uses structured outputs to extract JD fields, `research` runs a bounded server-side web search loop to produce a company brief. A typed `JobState` (Pydantic) flows through the graph and is written to `jobs.state` as JSONB after every node, so a crashed run resumes at the failed node rather than restarting. Every node boundary appends a row to an append-only `events` table carrying token counts and duration; that table is both the SSE replay log and the source the Day 7 cost/latency numbers are derived from. The API enqueues job IDs onto a Redis list and returns immediately; a separate worker process pops them and executes the graph.
+**Architecture:** A LangGraph `StateGraph` holds two nodes. Each node is deterministic Python with focused Claude calls: `ingest` uses one structured-output call to extract JD fields, while `research` uses a bounded server-side web search call followed by a structured-output call that shapes the company brief. A typed `JobState` (Pydantic) flows through the graph and is written to `jobs.state` as JSONB after every node, so a crashed run resumes at the failed node rather than restarting. Every node boundary appends a row to an append-only `events` table carrying token counts and duration; that table is both the SSE replay log and the source the Day 7 cost/latency numbers are derived from. The API enqueues job IDs onto Redis and returns immediately; a separate worker process claims them and executes the graph.
 
-**Tech Stack:** Python 3.13, FastAPI, SQLAlchemy 2.0, Alembic, Pydantic v2, LangGraph, Redis, the Anthropic SDK (`claude-opus-5`), pytest, Next.js 15 (App Router).
+**Tech Stack:** Python 3.13, FastAPI, SQLAlchemy 2.0, Alembic, Pydantic v2, LangGraph, Redis, the Anthropic SDK (`claude-opus-5`), pytest, Next.js 16 (App Router).
 
 ## Global Constraints
 

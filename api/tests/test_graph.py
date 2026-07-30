@@ -1,7 +1,7 @@
 from sqlalchemy import select
 
-from app.pipeline import graph as graph_module
 from app.models import Event, Job
+from app.pipeline import graph as graph_module
 from app.pipeline.events import Usage
 from app.pipeline.graph import run_pipeline
 from app.pipeline.state import ParsedJD, ResearchBrief

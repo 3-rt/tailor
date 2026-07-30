@@ -2,7 +2,7 @@
 
 Before doing anything in this repo, read docs/CONTEXT.md (full project context and constraints) and the approved spec in docs/specs/. Exception: if you are here to execute the current day's plan, read that day's startup note in docs/notes/ and the plan itself instead; the plan carries the constraints it needs and re-reading background costs tokens for nothing.
 
-Current state: design APPROVED by Basil 2026-07-27 (spec section 3 is his agentic workflow). Day 1 (foundations: library, embeddings, hybrid search, Compose stack) is built, tested, and merged to main. Day 2 is in progress on branch `day2-pipeline`: the plan is written (docs/plans/2026-07-29-day2-pipeline.md) and the environment is fully configured (real Anthropic, Voyage, and GitHub keys; library embedded on voyage-4). Start at docs/notes/day2-startup.md. Day plans are written just-in-time, one per day, in docs/plans/, and each carries an execution protocol saying how Basil wants it run. Deferred non-blocking findings live in docs/notes/backlog.md; do not action them out of turn.
+Current delivery state and resume instructions live in the latest startup note under `docs/notes/`; the approved design lives in `docs/specs/`. Day plans are written just-in-time in `docs/plans/`, and each carries its execution protocol. Deferred non-blocking findings live in `docs/notes/backlog.md`; do not action them out of turn.
 
 ## Agent-agnostic setup (permanent rule)
 

@@ -8,13 +8,9 @@ Inline in a single session, **no subagents**, unattended. Token cost matters, wa
 
 ## Where things stand
 
-Branch is `day2-pipeline`, cut from `main` after Day 1's PR #1 merged. Three commits on it already, all environment and docs work, no pipeline code yet:
+All ten Day 2 implementation tasks are complete. The no-mistakes gate and the post-gate Day 3 handoff remain; resume at the first unchecked item in the plan's "Day 2 close-out" section.
 
-- `7fcf867` real embeddings on voyage-4 with token-aware batching and 429 backoff
-- `ff2ca19` + `2f6a444` backlog of deferred fixes
-- `3ae8011` the Day 2 plan itself
-
-Day 1 is merged to `main` and green: 32 tests pass, `ruff check` is clean. `docker compose ps` should show postgres, redis, api, and web up; bring them up if not.
+Day 1 is merged to `main`. `docker compose ps` should show postgres, redis, api, worker, and web up; bring them up if not.
 
 ## Environment is fully configured, nothing is blocked
 

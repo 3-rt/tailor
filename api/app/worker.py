@@ -3,7 +3,13 @@ import time
 
 from app.db import SessionLocal
 from app.pipeline.llm import get_client
-from app.queue import QUEUE_KEY, get_redis, process_one, recover_orphans, recover_pending
+from app.queue import (
+    QUEUE_KEY,
+    get_redis,
+    process_one,
+    recover_orphans,
+    recover_pending,
+)
 
 log = logging.getLogger("tailor.worker")
 

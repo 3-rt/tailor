@@ -1,21 +1,42 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from app.db import get_session, get_session_factory
 from app.main import app
 from app.models import Event, Job
-from app.queue import get_redis
+from app.pipeline.state import ParsedJD, ResearchBrief
+from app.queue import get_redis, process_one
 
 
 class FakeRedis:
     def __init__(self):
         self.pushed = []
+        self.lists = {}
 
     def lpush(self, key, value):
         self.pushed.append((key, value))
+        self.lists.setdefault(key, []).insert(0, value)
+
+    def blmove(self, source, destination, timeout=0, src="LEFT", dest="RIGHT"):
+        items = self.lists.get(source) or []
+        if not items:
+            return None
+        value = items.pop() if src == "RIGHT" else items.pop(0)
+        target = self.lists.setdefault(destination, [])
+        target.append(value) if dest == "RIGHT" else target.insert(0, value)
+        return value
+
+    def lrem(self, key, count, value):
+        items = self.lists.get(key) or []
+        if value not in items:
+            return 0
+        items.remove(value)
+        return 1
 
 
 @pytest.fixture()
@@ -63,6 +84,83 @@ def test_run_enqueues_the_job(client, session):
 
     assert resp.status_code == 202
     assert client.fake_redis.pushed == [("tailor:runs", job_id)]
+
+
+def test_pasted_job_runs_through_worker_and_replays_progress(client, session):
+    """Exercise the same API, queue, worker, checkpoint, and SSE path the run page uses."""
+
+    class FakeMessages:
+        def parse(self, **kwargs):
+            schema = kwargs["output_format"]
+            parsed = (
+                ParsedJD(
+                    company="Acme Robotics",
+                    role="Senior Backend Engineer",
+                    requirements=["Python", "Postgres"],
+                    questions=[],
+                )
+                if schema is ParsedJD
+                else ResearchBrief(summary="Acme Robotics builds warehouse robots.")
+            )
+            return SimpleNamespace(
+                stop_reason="end_turn",
+                parsed_output=parsed,
+                usage=SimpleNamespace(input_tokens=40, output_tokens=12),
+            )
+
+        def create(self, **kwargs):
+            return SimpleNamespace(
+                stop_reason="end_turn",
+                usage=SimpleNamespace(
+                    input_tokens=60,
+                    output_tokens=20,
+                    server_tool_use=SimpleNamespace(web_search_requests=1),
+                ),
+                content=[
+                    SimpleNamespace(
+                        type="web_search_tool_result",
+                        content=[
+                            SimpleNamespace(
+                                type="web_search_result",
+                                url="https://www.anthropic.com/company",
+                            )
+                        ],
+                    ),
+                    SimpleNamespace(
+                        type="text",
+                        text="Acme Robotics builds warehouse robots.",
+                    ),
+                ],
+            )
+
+    created = client.post(
+        "/jobs",
+        json={"source": "Senior Backend Engineer at Acme Robotics. Requires Python and Postgres."},
+    )
+    job_id = created.json()["id"]
+    assert client.post(f"/jobs/{job_id}/run").status_code == 202
+
+    assert process_one(session, client.fake_redis, SimpleNamespace(messages=FakeMessages())) is True
+
+    checkpoint = client.get(f"/jobs/{job_id}").json()
+    assert checkpoint["status"] == "researched"
+    assert checkpoint["company"] == "Acme Robotics"
+    assert checkpoint["state"]["brief"]["sources"] == ["https://www.anthropic.com/company"]
+
+    with client.stream("GET", f"/jobs/{job_id}/events/stream") as response:
+        body = "".join(response.iter_text())
+    payloads = [json.loads(line[len("data: ") :]) for line in body.splitlines() if line.startswith("data: ")]
+    assert [(item["type"], item["node"]) for item in payloads] == [
+        ("run.started", None),
+        ("node.started", "ingest"),
+        ("node.finished", "ingest"),
+        ("node.started", "research"),
+        ("node.finished", "research"),
+        ("run.finished", None),
+    ]
+    finished = [event for event in session.scalars(select(Event).order_by(Event.id)) if event.type == "node.finished"]
+    assert all(event.duration_ms is not None for event in finished)
+    assert finished[-1].web_searches == 1
 
 
 def test_run_404s_for_an_unknown_job(client):
