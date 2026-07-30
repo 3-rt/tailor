@@ -2188,7 +2188,7 @@ Three behaviours the spec asks for and this node has to actually deliver. A post
 
 All rows are written after every question has been drafted, not as each one finishes. A failure halfway through would otherwise commit half the answers alongside a `failed` status, and the retry would insert them a second time.
 
-- [ ] **Step 1: Add the answer models**
+- [x] **Step 1: Add the answer models**
 
 Append to `api/app/pipeline/state.py`:
 
@@ -2233,7 +2233,7 @@ and one more field on `JobState`, after `resume_compile_error`:
     answers: list[Answer] | None = None
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `api/tests/test_draft.py`:
 
@@ -2470,12 +2470,12 @@ def test_draft_node_requires_a_parsed_jd(session, tmp_path):
         draft_node(bare, _deps(session, tmp_path))
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `cd api && uv run pytest tests/test_draft.py -q`
 Expected: FAIL with `ModuleNotFoundError: No module named 'app.pipeline.nodes.draft'`.
 
-- [ ] **Step 4: Write the node**
+- [x] **Step 4: Write the node**
 
 Create `api/app/pipeline/nodes/draft.py`:
 
@@ -2657,12 +2657,12 @@ def draft_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
     return state.model_copy(update={"answers": answers, "failed_node": None, "error": None}), total
 ```
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `cd api && uv run pytest tests/test_draft.py -q`
 Expected: PASS, 10 tests.
 
-- [ ] **Step 6: Full suite, lint, commit**
+- [x] **Step 6: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .

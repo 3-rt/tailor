@@ -1,0 +1,222 @@
+import uuid
+
+from app.library.search import SearchResult, search_library
+from app.models import Draft
+from app.pipeline.deps import NodeDeps
+from app.pipeline.events import Usage
+from app.pipeline.llm import extract, usage_of
+from app.pipeline.state import Answer, DraftedAnswer, JobState, Question
+
+RETRIEVAL_K = 8
+MAX_TOKENS = 4096
+
+DRAFT_PROMPT = """Draft one application answer for Basil, grounded in his verified experience library.
+
+Job: {role} at {company}
+
+Company research:
+{brief}
+
+Question: {question}{limit}
+
+Library entries you may cite. Each starts with the id to cite it by:
+---
+{entries}
+---
+
+Produce:
+- answer: the answer in Basil's own first person voice, plain prose, no headings and no preamble.
+- citations: one entry per factual claim in the answer, giving the claim and the entry_id it came from.
+- unsupported_claims: any claim the answer makes that no entry above supports.
+
+Rules:
+- Every factual claim about Basil's work, employers, projects, numbers or dates must come from an entry above and must be cited.
+- If the question needs a fact the library does not contain, do not invent it. Either write the answer without that fact, or make the claim and list it in unsupported_claims.
+- Answer only the question that was asked.{limit_rule}"""
+
+RETRY_SUFFIX = """
+
+Your previous answer was {actual} {unit}, over the stated limit of {limit}. Rewrite it to fit.
+Keep the claims that were cited, drop the least important material, and do not add new claims."""
+
+
+def _corpus(results: list[SearchResult]) -> str:
+    return "\n\n".join(
+        f"[{r.entry_id}] {r.title} ({r.source_ref})\n{r.content}"
+        for r in results
+    )
+
+
+def _limit(question: Question) -> tuple[int, str] | None:
+    """(limit, unit) for whichever limit the posting stated, or None when it stated neither."""
+    if question.word_limit is not None:
+        return question.word_limit, "words"
+    if question.char_limit is not None:
+        return question.char_limit, "characters"
+    return None
+
+
+def _measure(answer: str, unit: str) -> int:
+    return len(answer.split()) if unit == "words" else len(answer)
+
+
+def _resolve(
+    drafted: DraftedAnswer,
+    results: list[SearchResult],
+) -> tuple[list, list[str]]:
+    """Split citations into resolvable ones and claims that turned out to have no source.
+
+    A citation naming an entry this call never retrieved has no source, whatever the model believed.
+    Showing it as sourced would be the exact failure this product promises not to have, so the claim
+    moves to unsupported_claims where the reviewer sees it flagged.
+    """
+    by_id = {r.entry_id: r for r in results}
+    kept, unsupported = [], list(drafted.unsupported_claims)
+    for citation in drafted.citations:
+        entry = by_id.get(citation.entry_id)
+        if entry is None:
+            unsupported.append(citation.claim)
+            continue
+        kept.append(
+            citation.model_copy(update={"source_ref": entry.source_ref})
+        )
+    return kept, unsupported
+
+
+def _draft_one(
+    deps: NodeDeps,
+    question: Question,
+    results: list[SearchResult],
+    parsed,
+    brief,
+) -> tuple[Answer, Usage]:
+    limit = _limit(question)
+    prompt = DRAFT_PROMPT.format(
+        role=parsed.role,
+        company=parsed.company,
+        brief=brief.summary if brief else "no research available",
+        question=question.text,
+        limit=f"\nStated limit: {limit[0]} {limit[1]} maximum."
+        if limit
+        else "",
+        limit_rule=f"\n- The answer must be at most {limit[0]} {limit[1]}."
+        if limit
+        else "",
+        entries=_corpus(results),
+    )
+
+    drafted, usage = extract(
+        deps.llm,
+        prompt,
+        DraftedAnswer,
+        max_tokens=MAX_TOKENS,
+        effort="high",
+    )
+    over_limit = False
+    if limit is not None:
+        cap, unit = limit
+        actual = _measure(drafted.answer, unit)
+        if actual > cap:
+            # One tightening pass, never a loop: a model that cannot hit the limit twice will not hit
+            # it on the fifth try either, and the reviewer would rather see a flagged answer than pay
+            # for four more calls.
+            retried, retry_usage = extract(
+                deps.llm,
+                prompt
+                + RETRY_SUFFIX.format(
+                    actual=actual,
+                    unit=unit,
+                    limit=cap,
+                ),
+                DraftedAnswer,
+                max_tokens=MAX_TOKENS,
+                effort="high",
+            )
+            usage = usage + retry_usage
+            if _measure(retried.answer, unit) < actual:
+                drafted, actual = retried, _measure(retried.answer, unit)
+            over_limit = actual > cap
+
+    citations, unsupported = _resolve(drafted, results)
+    return (
+        Answer(
+            question=question.text,
+            word_limit=question.word_limit,
+            char_limit=question.char_limit,
+            answer=drafted.answer,
+            citations=citations,
+            unsupported_claims=unsupported,
+            over_limit=over_limit,
+        ),
+        usage,
+    )
+
+
+def draft_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
+    """Answer every application question from verified library entries. Never raises.
+
+    A posting with no questions is a first-class outcome, not a failure: the node records an empty
+    list and costs nothing. Rows are written only once every question has been drafted, so a failure
+    halfway through cannot commit half the answers next to a `failed` status and have the retry
+    insert them again.
+    """
+    if state.parsed is None:
+        raise ValueError("draft_node requires a parsed JD; run ingest first")
+    session, embedder, _ = deps.require_retrieval()
+
+    if not state.parsed.questions:
+        return state.model_copy(
+            update={"answers": [], "failed_node": None, "error": None}
+        ), Usage.zero()
+
+    total = Usage.zero()
+    answers: list[Answer] = []
+    try:
+        for question in state.parsed.questions:
+            results = search_library(
+                session,
+                embedder,
+                f"{state.parsed.role} {question.text}",
+                k=RETRIEVAL_K,
+                verified_only=True,
+            )
+            answer, usage = _draft_one(
+                deps,
+                question,
+                results,
+                state.parsed,
+                state.brief,
+            )
+            total = total + usage
+            answers.append(answer)
+    except Exception as exc:  # noqa: BLE001
+        # Deliberately blind, matching the other nodes. Spend already billed on earlier questions is
+        # kept: those calls happened whether or not a later one failed.
+        return state.model_copy(
+            update={"failed_node": "draft", "error": str(exc)}
+        ), total + usage_of(exc)
+
+    for answer in answers:
+        session.add(
+            Draft(
+                job_id=uuid.UUID(state.job_id),
+                question=answer.question,
+                word_limit=answer.word_limit,
+                char_limit=answer.char_limit,
+                answer=answer.answer,
+                citations=[
+                    c.model_dump(mode="json") for c in answer.citations
+                ],
+                unsupported_claims=answer.unsupported_claims,
+                over_limit=answer.over_limit,
+            )
+        )
+    session.flush()
+
+    return state.model_copy(
+        update={
+            "answers": answers,
+            "failed_node": None,
+            "error": None,
+        }
+    ), total

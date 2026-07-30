@@ -47,6 +47,9 @@ class JobState(BaseModel):
     # Relative to settings.artifacts_dir. None with resume_compile_error set is the ship-the-tex path.
     resume_pdf_path: str | None = None
     resume_compile_error: str | None = None
+    # None means the draft node has not run. An empty list means it ran and the posting had no
+    # questions, which is a first-class outcome rather than a failure.
+    answers: list[Answer] | None = None
     failed_node: str | None = None
     error: str | None = None
 
@@ -94,3 +97,35 @@ class BulletPlan(BaseModel):
     projects: list[PlannedProject] = Field(default_factory=list)
     skills: list[str] = Field(default_factory=list)
     dropped: list[str] = Field(default_factory=list)
+
+
+class Citation(BaseModel):
+    """A factual claim in an answer and the library entry that supports it.
+
+    `source_ref` is not asked for in the prompt; the node fills it from the retrieval results so a
+    citation always points at a ref that exists.
+    """
+
+    claim: str
+    entry_id: str
+    source_ref: str = ""
+
+
+class DraftedAnswer(BaseModel):
+    """One application answer exactly as the model produced it, before validation."""
+
+    answer: str
+    citations: list[Citation] = Field(default_factory=list)
+    unsupported_claims: list[str] = Field(default_factory=list)
+
+
+class Answer(BaseModel):
+    """A drafted answer after validation, as it is checkpointed and stored."""
+
+    question: str
+    word_limit: int | None = None
+    char_limit: int | None = None
+    answer: str
+    citations: list[Citation] = Field(default_factory=list)
+    unsupported_claims: list[str] = Field(default_factory=list)
+    over_limit: bool = False
