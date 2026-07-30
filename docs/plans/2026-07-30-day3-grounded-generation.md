@@ -3304,11 +3304,11 @@ git commit -m "docs: four-stage pipeline, artifact endpoints, and new backlog it
 
 Do this once all eleven tasks are ticked. It is the last thing you do today.
 
-- [ ] **Commit everything outstanding.** `git status --short` must come back empty. Loose work-in-progress never reaches the gate, so if anything is uncommitted, commit it now with a real message describing what it is.
+- [x] **Commit everything outstanding.** `git status --short` must come back empty. Loose work-in-progress never reaches the gate, so if anything is uncommitted, commit it now with a real message describing what it is.
 
-- [ ] **Confirm the baseline is green before gating:** `cd api && uv run pytest -q && uv run ruff check .`, plus `cd web && npx tsc --noEmit`. Do not start the gate on a red suite; fix it first.
+- [x] **Confirm the baseline is green before gating:** `cd api && uv run pytest -q && uv run ruff check .`, plus `cd web && npx tsc --noEmit`. Do not start the gate on a red suite; fix it first.
 
-- [ ] **Confirm the real end-to-end run happened** (Task 11 steps 4 to 6) and met every item on that bar, especially the compiled PDF and the citation-resolution query. If it did not, that is a blocker, not a thing to gate around.
+- [x] **Confirm the real end-to-end run happened** (Task 11 steps 4 to 6) and met every item on that bar, especially the compiled PDF and the citation-resolution query. If it did not, that is a blocker, not a thing to gate around.
 
 - [ ] **Run the no-mistakes gate.** Invoke the `no-mistakes` skill via the Skill tool (equivalently `/no-mistakes`). Do not hand-roll this as a bare `git push no-mistakes day3-grounded-generation` - the skill runs the full pipeline: AI code review, tests, lint, docs, the push, the PR, and CI. Let it finish.
 
