@@ -1,5 +1,6 @@
 import uuid
 from functools import lru_cache
+from pathlib import Path
 
 import redis as redis_lib
 from sqlalchemy import select
@@ -7,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import Job
+from app.pipeline.deps import NodeDeps
 from app.pipeline.events import record_event
 from app.pipeline.graph import run_pipeline
 
@@ -101,7 +103,7 @@ def recover_orphans(session: Session) -> int:
     return len(orphans)
 
 
-def process_one(session: Session, redis_client, llm_client) -> bool:
+def process_one(session: Session, redis_client, llm_client, embedder) -> bool:
     """Pop one job and run it. Returns False when the queue was empty."""
     job_id = dequeue(redis_client)
     if job_id is None:
@@ -113,8 +115,14 @@ def process_one(session: Session, redis_client, llm_client) -> bool:
         return False
     session.commit()
 
+    deps = NodeDeps(
+        llm=llm_client,
+        session=session,
+        embedder=embedder,
+        artifacts_dir=Path(settings.artifacts_dir),
+    )
     try:
-        run_pipeline(session, job, llm_client)
+        run_pipeline(session, job, deps)
     except Exception:
         # The pipeline handles LLM failures itself, so reaching here means something unexpected broke.
         # Release the claim so the job is retryable instead of stuck in `running` forever.

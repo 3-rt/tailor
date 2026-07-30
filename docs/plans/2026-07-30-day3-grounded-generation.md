@@ -988,7 +988,7 @@ git commit -m "feat: resume_versions and drafts tables"
 
 This is a pure refactor with no behaviour change, kept as its own task so the review sees a structural diff rather than structure buried inside the tailor node. The tailor and draft nodes need a session, an embedder and a place to write PDFs on top of the model client, and Day 5's memory retrieval will need the session too. Threading four positional arguments through `run_pipeline` and a dispatch table is the shape that goes wrong later, so the nodes take one object now.
 
-- [ ] **Step 1: Add the deps object**
+- [x] **Step 1: Add the deps object**
 
 Create `api/app/pipeline/deps.py`:
 
@@ -1021,7 +1021,7 @@ class NodeDeps:
         return self.session, self.embedder, self.artifacts_dir
 ```
 
-- [ ] **Step 2: Update the two existing nodes**
+- [x] **Step 2: Update the two existing nodes**
 
 In `api/app/pipeline/nodes/ingest.py`, change the signature and the one call inside it:
 
@@ -1033,7 +1033,7 @@ and `parsed, usage = extract(deps.llm, INGEST_PROMPT.format(source=source), Pars
 
 In `api/app/pipeline/nodes/research.py`, change the signature to `def research_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:` and replace both `llm_client` uses with `deps.llm`. Add the same import.
 
-- [ ] **Step 3: Update the graph, the queue and the worker**
+- [x] **Step 3: Update the graph, the queue and the worker**
 
 In `api/app/pipeline/graph.py`, rename the `llm_client` parameter to `deps` in `_execute_node`, `build_graph` and `run_pipeline`, pass `deps` through to the two lambdas, and change `state, usage = runner(state, llm_client)` to `state, usage = runner(state, deps)`. Add `from app.pipeline.deps import NodeDeps` and type the parameters as `deps: NodeDeps`.
 
@@ -1080,7 +1080,7 @@ from app.library.embedder import get_embedder
                 worked = process_one(session, redis_client, llm_client, embedder)
 ```
 
-- [ ] **Step 4: Update the tests mechanically**
+- [x] **Step 4: Update the tests mechanically**
 
 In `api/tests/test_ingest.py` and `api/tests/test_research.py`, add `from app.pipeline.deps import NodeDeps` and rewrite every call site:
 
@@ -1125,12 +1125,12 @@ In `api/tests/test_jobs_api.py`, add `from app.library.embedder import FakeEmbed
     assert process_one(session, client.fake_redis, SimpleNamespace(messages=FakeMessages()), FakeEmbedder()) is True
 ```
 
-- [ ] **Step 5: Run the full suite to verify nothing changed**
+- [x] **Step 5: Run the full suite to verify nothing changed**
 
 Run: `cd api && uv run pytest -q`
 Expected: PASS. This task adds one test and changes no behaviour, so a failure anywhere else means the rename missed a call site.
 
-- [ ] **Step 6: Lint and commit**
+- [x] **Step 6: Lint and commit**
 
 ```bash
 cd api && uv run ruff check .

@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from app.db import get_session, get_session_factory
+from app.library.embedder import FakeEmbedder
 from app.main import app
 from app.models import Event, Job
 from app.pipeline.state import ParsedJD, ResearchBrief
@@ -140,7 +141,7 @@ def test_pasted_job_runs_through_worker_and_replays_progress(client, session):
     job_id = created.json()["id"]
     assert client.post(f"/jobs/{job_id}/run").status_code == 202
 
-    assert process_one(session, client.fake_redis, SimpleNamespace(messages=FakeMessages())) is True
+    assert process_one(session, client.fake_redis, SimpleNamespace(messages=FakeMessages()), FakeEmbedder()) is True
 
     checkpoint = client.get(f"/jobs/{job_id}").json()
     assert checkpoint["status"] == "researched"

@@ -5,6 +5,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from app.pipeline.deps import NodeDeps
 from app.pipeline.events import Usage
 from app.pipeline.llm import extract, usage_of
 from app.pipeline.state import JobState, ParsedJD
@@ -164,7 +165,9 @@ def fetch_url(url: str, client: httpx.Client | None = None) -> str:
             client.close()
 
 
-def ingest_node(state: JobState, llm_client, http_client: httpx.Client | None = None) -> tuple[JobState, Usage]:
+def ingest_node(
+    state: JobState, deps: NodeDeps, http_client: httpx.Client | None = None
+) -> tuple[JobState, Usage]:
     """Turn a URL or pasted text into a ParsedJD. Never raises; failures land on state."""
     source = state.source_value
     if state.source_kind == "url":
@@ -176,7 +179,7 @@ def ingest_node(state: JobState, llm_client, http_client: httpx.Client | None = 
             source = state.source_value
 
     try:
-        parsed, usage = extract(llm_client, INGEST_PROMPT.format(source=source), ParsedJD)
+        parsed, usage = extract(deps.llm, INGEST_PROMPT.format(source=source), ParsedJD)
     except Exception as exc:  # noqa: BLE001
         # Deliberately blind: a rate limit or transport error from the SDK is not an LLMError, and
         # letting one escape would hard-fail the run, which is exactly what this node promises never

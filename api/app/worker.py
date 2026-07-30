@@ -2,6 +2,7 @@ import logging
 import time
 
 from app.db import SessionLocal
+from app.library.embedder import get_embedder
 from app.pipeline.llm import get_client
 from app.queue import (
     QUEUE_KEY,
@@ -18,6 +19,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     redis_client = get_redis()
     llm_client = get_client()
+    embedder = get_embedder()
 
     recovered_pending = recover_pending(redis_client)
     if recovered_pending:
@@ -35,7 +37,7 @@ def main() -> None:
     while True:
         try:
             with SessionLocal() as session:
-                worked = process_one(session, redis_client, llm_client)
+                worked = process_one(session, redis_client, llm_client, embedder)
             if not worked:
                 continue
         except Exception:

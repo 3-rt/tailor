@@ -2,6 +2,7 @@ from sqlalchemy import select
 
 from app.models import Event, Job
 from app.pipeline import graph as graph_module
+from app.pipeline.deps import NodeDeps
 from app.pipeline.events import Usage
 from app.pipeline.graph import run_pipeline
 from app.pipeline.state import ParsedJD, ResearchBrief
@@ -36,7 +37,7 @@ def test_run_pipeline_walks_both_nodes_and_lands_researched(session, monkeypatch
     _patch_nodes(monkeypatch)
     job = _job(session)
 
-    state = run_pipeline(session, job, llm_client=object())
+    state = run_pipeline(session, job, NodeDeps(llm=object()))
     session.commit()
     session.expire(job)
 
@@ -58,7 +59,7 @@ def test_run_pipeline_executes_the_compiled_state_graph(session, monkeypatch):
         return original(*args, **kwargs)
 
     monkeypatch.setattr(graph_module, "build_graph", tracked_build_graph)
-    run_pipeline(session, job, llm_client=object())
+    run_pipeline(session, job, NodeDeps(llm=object()))
 
     assert calls == [True]
 
@@ -66,7 +67,7 @@ def test_run_pipeline_executes_the_compiled_state_graph(session, monkeypatch):
 def test_run_pipeline_emits_an_event_stream(session, monkeypatch):
     _patch_nodes(monkeypatch)
     job = _job(session)
-    run_pipeline(session, job, llm_client=object())
+    run_pipeline(session, job, NodeDeps(llm=object()))
     session.commit()
 
     events = session.scalars(select(Event).where(Event.job_id == job.id).order_by(Event.id)).all()
@@ -98,7 +99,7 @@ def test_run_pipeline_checkpoints_after_every_node(session, monkeypatch):
     state_uuid = job.id
 
     try:
-        run_pipeline(session, job, llm_client=object())
+        run_pipeline(session, job, NodeDeps(llm=object()))
     except RuntimeError:
         pass
 
@@ -115,7 +116,7 @@ def test_run_pipeline_records_run_failed_for_an_unexpected_exception(session, mo
     job = _job(session)
 
     try:
-        run_pipeline(session, job, llm_client=object())
+        run_pipeline(session, job, NodeDeps(llm=object()))
     except RuntimeError:
         pass
 
@@ -133,7 +134,7 @@ def test_run_pipeline_stops_and_marks_failed_when_a_node_reports_an_error(sessio
     )
     job = _job(session)
 
-    state = run_pipeline(session, job, llm_client=object())
+    state = run_pipeline(session, job, NodeDeps(llm=object()))
     session.commit()
     session.expire(job)
 
@@ -177,7 +178,7 @@ def test_run_pipeline_resumes_from_a_checkpoint(session, monkeypatch):
         },
     )
 
-    state = run_pipeline(session, job, llm_client=object())
+    state = run_pipeline(session, job, NodeDeps(llm=object()))
     session.commit()
 
     assert ran == [], "ingest must be skipped when the checkpoint already has a parsed JD"
@@ -215,7 +216,7 @@ def test_run_pipeline_leaves_a_fully_checkpointed_rerun_claimable(session, monke
         },
     )
 
-    run_pipeline(session, job, llm_client=object())
+    run_pipeline(session, job, NodeDeps(llm=object()))
     session.commit()
     session.expire(job)
 

@@ -3,7 +3,9 @@ import redis as redis_lib
 from sqlalchemy import select
 
 from app import queue as queue_module
+from app.library.embedder import FakeEmbedder
 from app.models import Event, Job
+from app.pipeline.deps import NodeDeps
 from app.pipeline.state import JobState
 from app.queue import (
     BLOCK_SECONDS,
@@ -178,7 +180,7 @@ def test_recover_orphans_records_a_terminal_event(session):
 def test_process_one_runs_the_pipeline_for_a_queued_job(session, monkeypatch):
     ran = []
 
-    def fake_run(sess, job, llm_client):
+    def fake_run(sess, job, deps):
         ran.append(job.id)
         return JobState(job_id=str(job.id), source_kind=job.source_kind, source_value=job.source_value)
 
@@ -187,17 +189,17 @@ def test_process_one_runs_the_pipeline_for_a_queued_job(session, monkeypatch):
     redis = FakeRedis()
     enqueue(redis, str(job.id))
 
-    assert process_one(session, redis, llm_client=object()) is True
+    assert process_one(session, redis, object(), FakeEmbedder()) is True
     assert ran == [job.id]
     assert redis.lists[queue_module.PROCESSING_KEY] == []
 
 
 def test_process_one_returns_false_on_an_empty_queue(session):
-    assert process_one(session, FakeRedis(), llm_client=object()) is False
+    assert process_one(session, FakeRedis(), object(), FakeEmbedder()) is False
 
 
 def test_process_one_marks_the_job_failed_when_the_pipeline_raises(session, monkeypatch):
-    def boom(sess, job, llm_client):
+    def boom(sess, job, deps):
         raise RuntimeError("worker blew up")
 
     monkeypatch.setattr("app.queue.run_pipeline", boom)
@@ -206,9 +208,37 @@ def test_process_one_marks_the_job_failed_when_the_pipeline_raises(session, monk
     enqueue(redis, str(job.id))
 
     with pytest.raises(RuntimeError):
-        process_one(session, redis, llm_client=object())
+        process_one(session, redis, object(), FakeEmbedder())
 
     assert redis.lists[queue_module.PROCESSING_KEY] == []
     session.rollback()
     session.expire_all()
     assert session.get(Job, job.id).status == "failed", "a crashed run must not leave the job stuck in running"
+
+
+def test_process_one_hands_the_nodes_a_complete_deps_object(session, monkeypatch):
+    """Tailor and draft need a session, an embedder and an artifacts dir, not just a model client."""
+    seen = {}
+
+    def capture(sess, job, deps):
+        seen["deps"] = deps
+        return JobState(
+            job_id=str(job.id),
+            source_kind=job.source_kind,
+            source_value=job.source_value,
+        )
+
+    monkeypatch.setattr("app.queue.run_pipeline", capture)
+    job = _job(session)
+    redis = FakeRedis()
+    enqueue(redis, str(job.id))
+    embedder = FakeEmbedder()
+
+    process_one(session, redis, object(), embedder)
+
+    deps = seen["deps"]
+    assert isinstance(deps, NodeDeps)
+    assert deps.session is session
+    assert deps.embedder is embedder
+    assert deps.artifacts_dir is not None
+    assert deps.require_retrieval() == (session, embedder, deps.artifacts_dir)

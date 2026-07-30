@@ -1,3 +1,4 @@
+from app.pipeline.deps import NodeDeps
 from app.pipeline.events import Usage
 from app.pipeline.llm import LLMError, extract, research, usage_of
 from app.pipeline.state import JobState, ResearchBrief
@@ -22,7 +23,7 @@ Findings:
 ---"""
 
 
-def research_node(state: JobState, llm_client) -> tuple[JobState, Usage]:
+def research_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
     """Bounded web search, then one structured call to shape the findings. Never raises; failures land on state."""
     if state.parsed is None:
         raise ValueError("research_node requires a parsed JD; run ingest first")
@@ -32,12 +33,12 @@ def research_node(state: JobState, llm_client) -> tuple[JobState, Usage]:
     search_usage = Usage.zero()
     try:
         findings, sources, search_usage = research(
-            llm_client,
+            deps.llm,
             RESEARCH_PROMPT.format(company=state.parsed.company, role=state.parsed.role),
         )
         if not sources:
             raise LLMError("research returned no verified source URLs")
-        brief, shape_usage = extract(llm_client, BRIEF_PROMPT.format(findings=findings), ResearchBrief)
+        brief, shape_usage = extract(deps.llm, BRIEF_PROMPT.format(findings=findings), ResearchBrief)
     except Exception as exc:  # noqa: BLE001
         # Deliberately blind: a rate limit or transport error from the SDK is not an LLMError, and
         # letting one escape would break this node's contract and discard the web searches the first
