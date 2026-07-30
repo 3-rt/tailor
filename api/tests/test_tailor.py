@@ -4,6 +4,7 @@ from sqlalchemy import select
 from app.library.chunker import Chunk
 from app.library.embedder import FakeEmbedder
 from app.library.importer import sync_chunks
+from app.library.search import SearchResult
 from app.models import Job, LibraryEntry, ResumeVersion
 from app.pipeline.deps import NodeDeps
 from app.pipeline.events import Usage
@@ -206,6 +207,56 @@ def test_tailor_node_prompts_with_the_retrieved_entries(
     assert patched["effort"] == "high", "a bullet plan is not a low-effort extraction"
 
 
+def test_tailor_node_supplements_a_project_only_result_set_with_experience(
+    session,
+    tmp_path,
+    patched,
+    monkeypatch,
+):
+    job = _job(session)
+    ids = {
+        "master.md#projects-lattice": "11111111-1111-1111-1111-111111111111",
+        "master.md#experience-cybersecurity-engineer": (
+            "22222222-2222-2222-2222-222222222222"
+        ),
+    }
+    project = SearchResult(
+        entry_id=ids["master.md#projects-lattice"],
+        source_ref="master.md#projects-lattice",
+        title="Lattice",
+        content=LATTICE,
+        source="master_md",
+        verified=True,
+        score=1.0,
+    )
+    experience = SearchResult(
+        entry_id=ids["master.md#experience-cybersecurity-engineer"],
+        source_ref="master.md#experience-cybersecurity-engineer",
+        title="Cybersecurity Engineer",
+        content=BMO,
+        source="master_md",
+        verified=True,
+        score=1.0,
+    )
+    calls = []
+
+    def category_gap(session, embedder, query, *, k, verified_only):
+        calls.append(query)
+        return [project] if len(calls) == 1 else [experience]
+
+    monkeypatch.setattr(
+        "app.pipeline.nodes.tailor.search_library",
+        category_gap,
+    )
+    patched["set_plan"](_plan(ids))
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node is None
+    assert len(calls) == 2
+    assert ids["master.md#experience-cybersecurity-engineer"] in patched["prompt"]
+
+
 def test_tailor_node_never_offers_an_unverified_entry(
     session,
     tmp_path,
@@ -232,10 +283,11 @@ def test_tailor_node_drops_a_bullet_citing_an_unretrieved_entry(
         _plan(ids, project_entry="11111111-1111-1111-1111-111111111111")
     )
 
-    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+    state, usage = tailor_node(_state(job), _deps(session, tmp_path))
 
     assert state.failed_node == "tailor", "dropping the only project leaves nothing to render"
     assert "unknown entry" in state.error
+    assert usage.input_tokens == 10, "post-model validation failures must still report billed usage"
 
 
 def test_tailor_node_drops_a_bullet_with_an_invented_number(

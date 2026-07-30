@@ -1,6 +1,9 @@
 import re
 import uuid
 
+from sqlalchemy.orm import Session
+
+from app.library.embedder import Embedder
 from app.library.search import SearchResult, search_library
 from app.models import ResumeVersion
 from app.pipeline.deps import NodeDeps
@@ -12,6 +15,15 @@ from app.tailor.render import render_resume
 
 RETRIEVAL_K = 12
 MAX_REQUIREMENTS_IN_QUERY = 12
+CATEGORY_SCAN_K = 20
+CATEGORY_ADD_K = 3
+
+# The template requires at least one Experience and one Projects entry. Generic relevance retrieval
+# can legitimately return only one category, so missing categories get a focused verified-only scan.
+CATEGORY_QUERIES = (
+    ("master.md#experience-", "professional work experience employment"),
+    ("master.md#projects-", "software engineering projects"),
+)
 
 TAILOR_PROMPT = """Select and reword resume content for one specific job application.
 
@@ -58,6 +70,43 @@ def _corpus(results: list[SearchResult]) -> str:
         f"[{r.entry_id}] {r.title} ({r.source_ref})\n{r.content}"
         for r in results
     )
+
+
+def _retrieve(
+    session: Session,
+    embedder: Embedder,
+    parsed: ParsedJD,
+) -> list[SearchResult]:
+    results = search_library(
+        session,
+        embedder,
+        _query(parsed),
+        k=RETRIEVAL_K,
+        verified_only=True,
+    )
+    seen = {result.entry_id for result in results}
+    for source_prefix, query_suffix in CATEGORY_QUERIES:
+        if any(result.source_ref.startswith(source_prefix) for result in results):
+            continue
+        candidates = search_library(
+            session,
+            embedder,
+            f"{parsed.role} {query_suffix}",
+            k=CATEGORY_SCAN_K,
+            verified_only=True,
+        )
+        additions = 0
+        for candidate in candidates:
+            if (
+                candidate.source_ref.startswith(source_prefix)
+                and candidate.entry_id not in seen
+            ):
+                results.append(candidate)
+                seen.add(candidate.entry_id)
+                additions += 1
+                if additions == CATEGORY_ADD_K:
+                    break
+    return results
 
 
 def _digits(text: str) -> set[str]:
@@ -121,14 +170,9 @@ def tailor_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
     # every bullet was dropped fails inside render_resume, and "no usable entries" on its own does not
     # tell anyone why.
     plan: BulletPlan | None = None
+    usage = Usage.zero()
     try:
-        results = search_library(
-            session,
-            embedder,
-            _query(state.parsed),
-            k=RETRIEVAL_K,
-            verified_only=True,
-        )
+        results = _retrieve(session, embedder, state.parsed)
         if not results:
             raise ValueError("no verified library entries matched this posting")
         drafted, usage = extract(
@@ -159,7 +203,7 @@ def tailor_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
             reason = f"{reason}. dropped: {'; '.join(plan.dropped)}"
         return state.model_copy(
             update={"failed_node": "tailor", "error": reason}
-        ), usage_of(exc)
+        ), usage + usage_of(exc)
 
     pdf_path: str | None = None
     compile_error: str | None = None
