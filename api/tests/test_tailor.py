@@ -1,0 +1,368 @@
+import pytest
+from sqlalchemy import select
+
+from app.library.chunker import Chunk
+from app.library.embedder import FakeEmbedder
+from app.library.importer import sync_chunks
+from app.models import Job, LibraryEntry, ResumeVersion
+from app.pipeline.deps import NodeDeps
+from app.pipeline.events import Usage
+from app.pipeline.nodes.tailor import tailor_node
+from app.pipeline.state import (
+    BulletPlan,
+    JobState,
+    ParsedJD,
+    PlannedBullet,
+    PlannedProject,
+    PlannedRole,
+)
+from app.tailor.compile import CompileError
+
+LATTICE = (
+    "## Projects\n### Lattice\nBuilt an agent orchestration platform with a Thompson Sampling router "
+    "and 240+ automated tests across relay, adapters and dashboard."
+)
+BMO = (
+    "## Experience\n### Cybersecurity Engineer\nBuilt 3 automated detection pipelines over database "
+    "query logs and tagged roughly 800 databases with a config-as-code playbook."
+)
+DRAFT_REPO = "## Overview\nAn unverified repository note about orchestration that must never be cited."
+
+
+def _seed(session) -> dict[str, str]:
+    sync_chunks(
+        session,
+        FakeEmbedder(),
+        [
+            Chunk("Lattice", LATTICE, "master.md#projects-lattice"),
+            Chunk(
+                "Cybersecurity Engineer",
+                BMO,
+                "master.md#experience-cybersecurity-engineer",
+            ),
+        ],
+        source="master_md",
+        verified=True,
+        ref_prefix="master.md#",
+    )
+    sync_chunks(
+        session,
+        FakeEmbedder(),
+        [Chunk("Overview", DRAFT_REPO, "o/r/README.md#overview")],
+        source="github_repo",
+        verified=False,
+        ref_prefix="o/r/",
+    )
+    return {
+        r.source_ref: str(r.id)
+        for r in session.execute(select(LibraryEntry)).scalars().all()
+    }
+
+
+def _job(session) -> Job:
+    job = Job(status="tailoring", source_kind="text", source_value="raw jd")
+    session.add(job)
+    session.flush()
+    return job
+
+
+def _state(job) -> JobState:
+    return JobState(
+        job_id=str(job.id),
+        source_kind="text",
+        source_value="raw jd",
+        parsed=ParsedJD(
+            company="Acme",
+            role="Agent Infrastructure Engineer",
+            requirements=["LangGraph", "Python"],
+        ),
+    )
+
+
+def _deps(session, tmp_path) -> NodeDeps:
+    return NodeDeps(
+        llm=object(),
+        session=session,
+        embedder=FakeEmbedder(),
+        artifacts_dir=tmp_path,
+    )
+
+
+def _plan(
+    ids,
+    *,
+    project_bullet="Shipped a Thompson Sampling router across agent workflows",
+    project_entry=None,
+    role_bullet="Built 3 automated detection pipelines over database query logs",
+):
+    return BulletPlan(
+        rationale="Lattice leads because the posting is agent infrastructure.",
+        roles=[
+            PlannedRole(
+                title="Cybersecurity Engineer",
+                org="BMO Financial Group",
+                location="Toronto, ON",
+                dates="May 2026 -- Present",
+                bullets=[
+                    PlannedBullet(
+                        text=role_bullet,
+                        entry_id=ids[
+                            "master.md#experience-cybersecurity-engineer"
+                        ],
+                    )
+                ],
+            )
+        ],
+        projects=[
+            PlannedProject(
+                name="Lattice",
+                stack="TypeScript, Node.js",
+                dates="Mar 2026 -- Present",
+                link="https://github.com/3-rt/lattice",
+                bullets=[
+                    PlannedBullet(
+                        text=project_bullet,
+                        entry_id=project_entry
+                        or ids["master.md#projects-lattice"],
+                    )
+                ],
+            )
+        ],
+        skills=["Languages: TypeScript, Python"],
+    )
+
+
+@pytest.fixture()
+def patched(monkeypatch, tmp_path):
+    """Pin both boundaries the node does not own: the model call and pdflatex."""
+    calls = {}
+
+    def set_plan(plan):
+        def fake_extract(client, prompt, schema, **kw):
+            calls["prompt"] = prompt
+            calls["effort"] = kw.get("effort")
+            return plan, Usage(
+                input_tokens=10,
+                output_tokens=5,
+                cache_read_tokens=0,
+                cache_write_tokens=0,
+                web_searches=0,
+            )
+
+        monkeypatch.setattr("app.pipeline.nodes.tailor.extract", fake_extract)
+
+    def fake_compile(tex, out_dir, name="resume"):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        target = out_dir / f"{name}.pdf"
+        target.write_bytes(b"%PDF-1.7 fake")
+        calls["tex"] = tex
+        return target
+
+    monkeypatch.setattr("app.pipeline.nodes.tailor.compile_pdf", fake_compile)
+    calls["set_plan"] = set_plan
+    return calls
+
+
+def test_tailor_node_produces_a_plan_and_a_stored_resume(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](_plan(ids))
+
+    state, usage = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node is None
+    assert state.plan.projects[0].name == "Lattice"
+    assert state.resume_pdf_path == f"{job.id}/resume.pdf"
+    assert usage.input_tokens == 10
+
+    row = session.scalars(
+        select(ResumeVersion).where(ResumeVersion.job_id == job.id)
+    ).one()
+    assert row.compile_error is None
+    assert "\\resumeProjectHeading" in row.tex
+    assert (
+        row.plan["projects"][0]["bullets"][0]["entry_id"]
+        == ids["master.md#projects-lattice"]
+    )
+
+
+def test_tailor_node_prompts_with_the_retrieved_entries(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](_plan(ids))
+
+    tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert ids["master.md#projects-lattice"] in patched["prompt"]
+    assert "Thompson Sampling" in patched["prompt"]
+    assert patched["effort"] == "high", "a bullet plan is not a low-effort extraction"
+
+
+def test_tailor_node_never_offers_an_unverified_entry(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](_plan(ids))
+
+    tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert ids["o/r/README.md#overview"] not in patched["prompt"]
+    assert "must never be cited" not in patched["prompt"]
+
+
+def test_tailor_node_drops_a_bullet_citing_an_unretrieved_entry(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](
+        _plan(ids, project_entry="11111111-1111-1111-1111-111111111111")
+    )
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node == "tailor", "dropping the only project leaves nothing to render"
+    assert "unknown entry" in state.error
+
+
+def test_tailor_node_drops_a_bullet_with_an_invented_number(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](
+        _plan(
+            ids,
+            role_bullet="Built 7 automated detection pipelines over query logs",
+        )
+    )
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node == "tailor"
+    assert "7" in state.error
+
+
+def test_tailor_node_keeps_a_number_the_source_entry_contains(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](
+        _plan(
+            ids,
+            project_bullet="Shipped a router covered by 240+ automated tests",
+        )
+    )
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node is None
+    assert state.plan.dropped == []
+
+
+def test_tailor_node_accepts_an_approximate_number_from_the_source(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](
+        _plan(
+            ids,
+            role_bullet=(
+                "Tagged roughly 800 databases with a config-as-code playbook"
+            ),
+        )
+    )
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node is None
+
+
+def test_tailor_node_ships_the_tex_when_the_compile_fails(
+    session,
+    tmp_path,
+    patched,
+    monkeypatch,
+):
+    """Spec section 5: a LaTeX failure flags for manual compilation, it does not fail the run."""
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](_plan(ids))
+
+    def broken(tex, out_dir, name="resume"):
+        raise CompileError("! Undefined control sequence.")
+
+    monkeypatch.setattr("app.pipeline.nodes.tailor.compile_pdf", broken)
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node is None, "the run continues to drafting"
+    assert state.resume_pdf_path is None
+    assert "Undefined control sequence" in state.resume_compile_error
+
+    row = session.scalars(
+        select(ResumeVersion).where(ResumeVersion.job_id == job.id)
+    ).one()
+    assert row.tex
+    assert row.pdf_path is None
+
+
+def test_tailor_node_records_a_model_failure_on_state(
+    session,
+    tmp_path,
+    patched,
+    monkeypatch,
+):
+    _seed(session)
+    job = _job(session)
+
+    def boom(*a, **kw):
+        raise RuntimeError("429 from the model")
+
+    monkeypatch.setattr("app.pipeline.nodes.tailor.extract", boom)
+    state, usage = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node == "tailor"
+    assert "429" in state.error
+    assert usage == Usage.zero()
+
+
+def test_tailor_node_fails_when_the_library_has_nothing_verified(
+    session,
+    tmp_path,
+    patched,
+):
+    job = _job(session)
+    patched["set_plan"](BulletPlan(rationale="empty"))
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node == "tailor"
+    assert "no verified library entries" in state.error
+
+
+def test_tailor_node_requires_a_parsed_jd(session, tmp_path):
+    job = _job(session)
+    bare = JobState(job_id=str(job.id), source_kind="text", source_value="jd")
+    with pytest.raises(ValueError, match="parsed JD"):
+        tailor_node(bare, _deps(session, tmp_path))

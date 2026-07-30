@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -41,6 +43,10 @@ class JobState(BaseModel):
     source_value: str
     parsed: ParsedJD | None = None
     brief: ResearchBrief | None = None
+    plan: BulletPlan | None = None
+    # Relative to settings.artifacts_dir. None with resume_compile_error set is the ship-the-tex path.
+    resume_pdf_path: str | None = None
+    resume_compile_error: str | None = None
     failed_node: str | None = None
     error: str | None = None
 
