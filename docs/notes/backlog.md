@@ -29,3 +29,11 @@ Fix: check the repo endpoint first and raise if the repo itself is unreachable, 
 ## ruff format not adopted (cosmetic)
 
 `ruff check` passes and is the gate; `ruff format --check` would reformat 14 of 25 Python files because no `line-length` is configured and ruff's 88-char default disagrees with the codebase's wider style (max line 161, 26 lines over 100). Adopting it means picking a line length and taking a mechanical diff across every Day 1 file. Basil's call, best done as its own isolated commit so it never muddies a gate review.
+
+## Resume template carries real contact details (latent, no trigger today)
+
+`api/app/tailor/template.tex` is a vendored copy of Basil's resume and holds his real phone number and email. The repo is private, so this is fine today. Parameterize the header before the repo is ever made public or handed to anyone outside the project.
+
+## Draft node re-runs are not versioned (forced by Day 4)
+
+`drafts.version` always writes 1. Day 4's review UI lets Basil edit and re-run a single stage, which needs a real version per question rather than a column that is always 1.

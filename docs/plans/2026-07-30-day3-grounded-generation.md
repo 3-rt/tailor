@@ -3155,7 +3155,7 @@ git commit -m "feat: four-stage pipeline with artifact endpoints and run page ou
 
 Everything above is unit-tested against fakes. Fakes cannot tell you that the tailor prompt produces a usable bullet plan, that the plan renders to LaTeX the real template accepts, or that a real posting's questions come back with citations that resolve. This is the task that can actually fail.
 
-- [ ] **Step 1: Rebuild and start the stack**
+- [x] **Step 1: Rebuild and start the stack**
 
 ```bash
 docker compose build api worker 2>&1 | tail -5
@@ -3165,7 +3165,7 @@ docker compose ps
 
 Expected: postgres, redis, api, worker and web all up. The worker runs `alembic upgrade head` before polling, so `0003` applies on boot.
 
-- [ ] **Step 2: Re-import master.md at the new granularity**
+- [x] **Step 2: Re-import master.md at the new granularity**
 
 ```bash
 docker compose exec -T worker python -m app.cli import-master --path /dev/stdin < ~/Documents/Resumes/content/master.md
@@ -3187,7 +3187,7 @@ docker compose exec -T postgres psql -U tailor -d tailor -c \
 
 Expected: per-project and per-job refs like `master.md#projects-lattice`, and a largest entry of 12,151 characters (the BMO job) rather than the old 34,365 character Backlog blob.
 
-- [ ] **Step 3: Re-import the filtered GitHub repos**
+- [x] **Step 3: Re-import the filtered GitHub repos**
 
 ```bash
 docker compose exec -T worker python -m app.cli import-github --repo 3-rt/lattice
@@ -3199,7 +3199,7 @@ Expected: far fewer Lattice entries than the previous 30, with no `Prerequisites
 
 **Do not run `verify` on them.** Auto-ingested entries are not citable until Basil approves them, and approving them yourself would remove the only human gate on the corpus. Copy the `list-unverified` output into the Day 4 startup note as a Basil action item during the close-out.
 
-- [ ] **Step 4: Run one real posting end to end**
+- [x] **Step 4: Run one real posting end to end**
 
 Use a posting with application questions so the draft node actually runs. This costs real Anthropic and Voyage credit; run it **once**.
 
@@ -3232,7 +3232,7 @@ curl -sN --max-time 900 "localhost:8000/jobs/$JOB/events/stream" | grep --line-b
 
 Expect the stream to emit `run.started`, then a started/finished pair for each of `ingest`, `research`, `tailor` and `draft`, then `run.finished`, and close on its own. Each `node.finished` should carry a duration and token counts.
 
-- [ ] **Step 5: Check what the run actually produced**
+- [x] **Step 5: Check what the run actually produced**
 
 ```bash
 docker compose exec -T postgres psql -U tailor -d tailor -c \
@@ -3260,7 +3260,7 @@ docker compose exec -T postgres psql -U tailor -d tailor -c \
 
 Expected: every row `verified = t` and no NULLs. A NULL means a citation points at a ref that does not exist, which is a grounding bug and a blocker.
 
-- [ ] **Step 6: Open the PDF and read it**
+- [x] **Step 6: Open the PDF and read it**
 
 ```bash
 open /tmp/resume.pdf
@@ -3268,11 +3268,11 @@ open /tmp/resume.pdf
 
 House rule, and it matters more here than anywhere else today: this is a document that would go to an employer. Confirm it is one page, that the Experience and Projects sections are populated and correctly formatted, that no bullet is truncated mid-sentence (the tell for an escaping bug), that no stray `\` or `{` shows up in the text, and that the header and Education block are intact. If a bullet claims something Basil did not do, stop and write it into `docs/notes/day3-blockers.md`; that is the failure this whole day exists to prevent.
 
-- [ ] **Step 7: One visual check of the run page**
+- [x] **Step 7: One visual check of the run page**
 
 Load `http://localhost:3000/runs` with the Playwright or Chrome tool, paste the same posting, and take exactly one screenshot after the run finishes. Confirm the resume section, the PDF link, and both drafted answers with their citations render, and that nothing overflows its container. Fix anything obviously broken and move on; Day 4 builds the real review UI.
 
-- [ ] **Step 8: Update the docs**
+- [x] **Step 8: Update the docs**
 
 In `README.md`, extend the pipeline description to four stages and document the new commands and endpoints: `GET /jobs/{id}/artifacts`, `GET /jobs/{id}/resume.pdf`, and the fact that compiled resumes land in `data/artifacts/<job_id>/`. Note that the worker image carries TeX Live and is therefore large.
 
@@ -3291,7 +3291,7 @@ ever made public or handed to anyone outside the project.
 needs a real version per question rather than a column that is always 1.
 ```
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add README.md docs/notes/backlog.md docs/plans/2026-07-30-day3-grounded-generation.md
