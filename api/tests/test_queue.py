@@ -1,0 +1,214 @@
+import pytest
+import redis as redis_lib
+from sqlalchemy import select
+
+from app import queue as queue_module
+from app.models import Event, Job
+from app.pipeline.state import JobState
+from app.queue import (
+    BLOCK_SECONDS,
+    QUEUE_KEY,
+    claim,
+    dequeue,
+    enqueue,
+    get_redis,
+    process_one,
+    recover_orphans,
+)
+
+
+class FakeRedis:
+    """Minimal list-backed stand-in for the two redis commands the queue uses."""
+
+    def __init__(self):
+        self.lists: dict[str, list[str]] = {}
+
+    def lpush(self, key, value):
+        self.lists.setdefault(key, []).insert(0, value)
+
+    def blmove(self, source, destination, timeout=0, src="LEFT", dest="RIGHT"):
+        items = self.lists.get(source) or []
+        if not items:
+            return None
+        value = items.pop() if src == "RIGHT" else items.pop(0)
+        target = self.lists.setdefault(destination, [])
+        target.append(value) if dest == "RIGHT" else target.insert(0, value)
+        return value
+
+    def lmove(self, source, destination, src="LEFT", dest="RIGHT"):
+        return self.blmove(source, destination, src=src, dest=dest)
+
+    def lrem(self, key, count, value):
+        items = self.lists.get(key) or []
+        if value not in items:
+            return 0
+        items.remove(value)
+        return 1
+
+
+def _job(session, status="saved") -> Job:
+    job = Job(status=status, source_kind="text", source_value="raw jd")
+    session.add(job)
+    session.flush()
+    return job
+
+
+def test_enqueue_then_dequeue_round_trips():
+    redis = FakeRedis()
+    enqueue(redis, "job-1")
+    enqueue(redis, "job-2")
+
+    assert dequeue(redis) == "job-1", "the queue must be FIFO"
+    queue_module.acknowledge(redis, "job-1")
+    assert dequeue(redis) == "job-2"
+    queue_module.acknowledge(redis, "job-2")
+    assert dequeue(redis) is None
+
+
+def test_dequeue_keeps_the_job_recoverable_until_acknowledged():
+    redis = FakeRedis()
+    enqueue(redis, "job-1")
+
+    assert dequeue(redis) == "job-1"
+    assert redis.lists[QUEUE_KEY] == []
+    assert redis.lists[queue_module.PROCESSING_KEY] == ["job-1"]
+
+    assert queue_module.recover_pending(redis) == 1
+    assert redis.lists[queue_module.PROCESSING_KEY] == []
+    assert redis.lists[QUEUE_KEY] == ["job-1"]
+
+
+def test_enqueue_writes_to_the_shared_key():
+    redis = FakeRedis()
+    enqueue(redis, "job-1")
+    assert redis.lists[QUEUE_KEY] == ["job-1"]
+
+
+def test_the_socket_read_timeout_outlasts_the_blocking_pop():
+    """redis-py 8 defaults socket_timeout to 5s, which is exactly how long brpop blocks.
+
+    Left alone, the socket read times out before the server answers an empty queue and the worker
+    crashes once per poll. Constructing the client does not connect, so this stays offline.
+    """
+    client = get_redis()
+    socket_timeout = client.connection_pool.connection_kwargs["socket_timeout"]
+    assert socket_timeout > BLOCK_SECONDS
+
+
+def test_dequeue_treats_a_socket_read_timeout_as_an_empty_queue():
+    """A read timeout during a blocking pop means nothing was popped, not that the worker should die."""
+
+    class TimingOutRedis:
+        def blmove(self, source, destination, timeout=0, src="LEFT", dest="RIGHT"):
+            raise redis_lib.TimeoutError("Timeout reading from socket")
+
+    assert dequeue(TimingOutRedis()) is None
+
+
+def test_claim_moves_the_job_out_of_a_runnable_status(session):
+    job = _job(session)
+    claimed = claim(session, str(job.id))
+    session.commit()
+
+    assert claimed is not None
+    assert claimed.status == "running"
+
+
+def test_claim_returns_none_for_an_already_running_job(session):
+    """A duplicate queue entry must not start a second run of the same job."""
+    job = _job(session, status="running")
+    assert claim(session, str(job.id)) is None
+
+
+def test_claim_allows_retrying_a_failed_job(session):
+    job = _job(session, status="failed")
+    assert claim(session, str(job.id)) is not None
+
+
+def test_claim_returns_none_for_an_unknown_job(session):
+    assert claim(session, "11111111-1111-1111-1111-111111111111") is None
+
+
+def test_the_shared_redis_client_is_built_once():
+    """The API resolves this per request, and from_url builds a fresh connection pool every call."""
+    assert get_redis() is get_redis()
+
+
+def test_recover_orphans_releases_jobs_a_dead_worker_left_in_flight(session):
+    """A SIGKILL skips process_one's handler, and claim() would reject those rows forever."""
+    running = _job(session, status="running")
+    researching = _job(session, status="researching")
+    session.commit()
+
+    assert recover_orphans(session) == 2
+
+    session.expire_all()
+    assert session.get(Job, running.id).status == "failed"
+    assert session.get(Job, researching.id).status == "failed"
+    assert claim(session, str(running.id)) is not None, "a recovered job must be retryable"
+
+
+def test_recover_orphans_leaves_jobs_that_were_not_running(session):
+    """Only in-flight statuses are leftovers; a saved or finished job is exactly where it belongs."""
+    saved = _job(session, status="saved")
+    researched = _job(session, status="researched")
+    failed = _job(session, status="failed")
+    session.commit()
+
+    assert recover_orphans(session) == 0
+
+    session.expire_all()
+    assert session.get(Job, saved.id).status == "saved"
+    assert session.get(Job, researched.id).status == "researched"
+    assert session.get(Job, failed.id).status == "failed"
+
+
+def test_recover_orphans_records_a_terminal_event(session):
+    """A stream still open on the stranded run has to see it end rather than wait for the timeout."""
+    job = _job(session, status="running")
+    session.commit()
+
+    recover_orphans(session)
+
+    session.expire_all()
+    events = session.scalars(select(Event).where(Event.job_id == job.id)).all()
+    assert [e.type for e in events] == ["run.failed"]
+
+
+def test_process_one_runs_the_pipeline_for_a_queued_job(session, monkeypatch):
+    ran = []
+
+    def fake_run(sess, job, llm_client):
+        ran.append(job.id)
+        return JobState(job_id=str(job.id), source_kind=job.source_kind, source_value=job.source_value)
+
+    monkeypatch.setattr("app.queue.run_pipeline", fake_run)
+    job = _job(session)
+    redis = FakeRedis()
+    enqueue(redis, str(job.id))
+
+    assert process_one(session, redis, llm_client=object()) is True
+    assert ran == [job.id]
+    assert redis.lists[queue_module.PROCESSING_KEY] == []
+
+
+def test_process_one_returns_false_on_an_empty_queue(session):
+    assert process_one(session, FakeRedis(), llm_client=object()) is False
+
+
+def test_process_one_marks_the_job_failed_when_the_pipeline_raises(session, monkeypatch):
+    def boom(sess, job, llm_client):
+        raise RuntimeError("worker blew up")
+
+    monkeypatch.setattr("app.queue.run_pipeline", boom)
+    job = _job(session)
+    redis = FakeRedis()
+    enqueue(redis, str(job.id))
+
+    with pytest.raises(RuntimeError):
+        process_one(session, redis, llm_client=object())
+
+    assert redis.lists[queue_module.PROCESSING_KEY] == []
+    session.rollback()
+    session.expire_all()
+    assert session.get(Job, job.id).status == "failed", "a crashed run must not leave the job stuck in running"

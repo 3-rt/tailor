@@ -1,0 +1,129 @@
+import uuid
+from functools import lru_cache
+
+import redis as redis_lib
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.models import Job
+from app.pipeline.events import record_event
+from app.pipeline.graph import run_pipeline
+
+QUEUE_KEY = "tailor:runs"
+PROCESSING_KEY = "tailor:runs:processing"
+RUNNABLE = ("saved", "failed", "researched")
+# Statuses a job only holds while a worker is actively running it: claim() sets `running`, and
+# save_checkpoint sets `researching` between the two nodes.
+IN_FLIGHT = ("running", "researching")
+
+# How long one blocking pop waits on the server for a job to arrive.
+BLOCK_SECONDS = 5
+# redis-py 8 defaults socket_timeout to 5s, so a 5s blocking pop races its own socket read and loses.
+# The read timeout has to outlast the block, with margin, or every empty poll raises.
+SOCKET_TIMEOUT_SECONDS = BLOCK_SECONDS + 5
+
+
+@lru_cache(maxsize=1)
+def get_redis() -> redis_lib.Redis:
+    # Cached like get_client in llm.py: this is a FastAPI dependency, and from_url builds a whole
+    # connection pool per call, so the API would open one for every single LPUSH without this.
+    return redis_lib.Redis.from_url(
+        settings.redis_url, decode_responses=True, socket_timeout=SOCKET_TIMEOUT_SECONDS
+    )
+
+
+def enqueue(redis_client, job_id: str) -> None:
+    redis_client.lpush(QUEUE_KEY, str(job_id))
+
+
+def dequeue(redis_client, timeout: int = BLOCK_SECONDS) -> str | None:
+    try:
+        item = redis_client.blmove(QUEUE_KEY, PROCESSING_KEY, timeout, src="RIGHT", dest="LEFT")
+    except redis_lib.TimeoutError:
+        # A read timeout during a blocking pop means nothing was popped. Treat it as an empty queue
+        # so a slow round trip makes the worker poll again rather than crash.
+        return None
+    if item is None:
+        return None
+    return item
+
+
+def acknowledge(redis_client, job_id: str) -> None:
+    redis_client.lrem(PROCESSING_KEY, 1, job_id)
+
+
+def recover_pending(redis_client) -> int:
+    recovered = 0
+    while redis_client.lmove(PROCESSING_KEY, QUEUE_KEY, src="RIGHT", dest="LEFT") is not None:
+        recovered += 1
+    return recovered
+
+
+def claim(session: Session, job_id: str) -> Job | None:
+    """Take ownership of a job by moving it to `running`.
+
+    This is the idempotency key for the whole pipeline: a job already running is not claimable, so a
+    duplicate queue entry is a no-op rather than a second concurrent run.
+    """
+    try:
+        pk = uuid.UUID(job_id)
+    except ValueError:
+        return None
+
+    job = session.get(Job, pk, with_for_update=True)
+    if job is None or job.status not in RUNNABLE:
+        return None
+    job.status = "running"
+    session.flush()
+    return job
+
+
+def recover_orphans(session: Session) -> int:
+    """Release jobs a dead worker left mid-run. Returns how many were recovered.
+
+    A SIGKILL, an OOM, or a container restart skips process_one's failure handler, so the row keeps an
+    in-flight status that claim() will never accept again and only a manual database edit could clear.
+    This deployment runs a single worker, and that is what makes the sweep safe: when the worker boots,
+    no run is in progress, so every in-flight row belongs to a process that is already gone. Widening
+    RUNNABLE instead would defeat claim(), which exists to stop a job from running twice at once.
+
+    `failed` is already retryable through the existing path, and the checkpoint in jobs.state survives,
+    so the retry resumes at the node that was interrupted rather than starting over.
+    """
+    orphans = session.scalars(select(Job).where(Job.status.in_(IN_FLIGHT))).all()
+    for job in orphans:
+        job.status = "failed"
+        # The SSE contract is that a run always ends on a terminal frame, and this is the moment the
+        # interrupted run is known to be over, so a stream still open on it can stop waiting.
+        record_event(session, job.id, "run.failed", data={"error": "worker restarted mid-run"})
+    session.commit()
+    return len(orphans)
+
+
+def process_one(session: Session, redis_client, llm_client) -> bool:
+    """Pop one job and run it. Returns False when the queue was empty."""
+    job_id = dequeue(redis_client)
+    if job_id is None:
+        return False
+
+    job = claim(session, job_id)
+    if job is None:
+        acknowledge(redis_client, job_id)
+        return False
+    session.commit()
+
+    try:
+        run_pipeline(session, job, llm_client)
+    except Exception:
+        # The pipeline handles LLM failures itself, so reaching here means something unexpected broke.
+        # Release the claim so the job is retryable instead of stuck in `running` forever.
+        session.rollback()
+        stuck = session.get(Job, job.id)
+        if stuck is not None:
+            stuck.status = "failed"
+            session.commit()
+        acknowledge(redis_client, job_id)
+        raise
+    acknowledge(redis_client, job_id)
+    return True

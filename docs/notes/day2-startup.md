@@ -1,17 +1,39 @@
-# Day 2 startup checklist (written end of Day 1, 2026-07-27)
+# Day 2 startup and handoff (rewritten 2026-07-29)
 
-Do these in order to start fast.
+Read this first, then `docs/plans/2026-07-29-day2-pipeline.md` and execute it. Do not read `docs/CONTEXT.md` or `docs/specs/` unless something in the plan genuinely does not make sense; the plan already carries the constraints that matter, and re-reading background costs tokens for nothing.
 
-## Basil, before or while the agent works
+## How Basil wants today run
 
-1. Get a Voyage AI API key (dashboard.voyageai.com), put it in `.env` as `VOYAGE_API_KEY`, and confirm `EMBEDDING_MODEL=voyage-3.5` is still the right model name per docs.voyageai.com. Then re-embed for real: `cd api && uv run python -m app.cli import-master --path ~/Documents/Resumes/content/master.md && uv run python -m app.cli import-github`. Until then everything runs on the deterministic fake embedder, which works but ranks by word overlap only.
-2. Get an Anthropic API key into `.env` as `ANTHROPIC_API_KEY`. Day 2 makes real LLM calls (JD parsing, company research with the web search tool).
-3. Review the 30 unverified lattice entries: `uv run python -m app.cli list-unverified`, then `uv run python -m app.cli verify --source github_repo` (or per-entry with `--id`). Unverified entries are never citable by drafts.
-4. Confirm `GITHUB_LIBRARY_REPO=3-rt/lattice` in `.env` is the repo you want, or change it and re-run import-github.
+Inline in a single session, **no subagents**, unattended. Token cost matters, wall-clock time does not. The full working rules are in the plan under "Execution protocol"; follow them exactly. The short version: one task at a time, tick each checkbox as you go, commit at every task boundary, keep prose to two sentences per task, and never call the Agent tool.
 
-## Agent, first acts of Day 2
+## Where things stand
 
-1. `docker compose up -d` and `cd api && uv run pytest` to confirm the Day 1 baseline is green.
-2. Check whether the Day 1 no-mistakes gate reported findings; fix or surface them before new work.
-3. Write the Day 2 plan (writing-plans) against the real codebase: LangGraph pipeline v1 per spec section 3 (ingest node, JD parse with structured outputs, bounded research loop with web search, typed JobState checkpointed to Postgres), Redis queue + worker, SSE progress events into the bare UI, jobs and events tables via new migration. Load the claude-api skill before writing LLM-calling code to get current model ids and web-search-tool usage.
-4. Remember the day-one logging requirement from spec section 8: the events table lands today; design it so edit-distance and cost/latency metrics can be derived later.
+All ten Day 2 implementation tasks are complete. The no-mistakes gate and the post-gate Day 3 handoff remain; resume at the first unchecked item in the plan's "Day 2 close-out" section.
+
+Day 1 is merged to `main`. `docker compose ps` should show postgres, redis, api, worker, and web up; bring them up if not.
+
+## Environment is fully configured, nothing is blocked
+
+`.env` is gitignored and now holds real values for all of it:
+
+- `ANTHROPIC_API_KEY` is set. Day 2 makes real Claude calls.
+- `VOYAGE_API_KEY` is set and `EMBEDDING_MODEL=voyage-4` (voyage-3.5 is legacy and has no free tokens; voyage-4 gives 200M free and keeps the same 1024 dimensions, so no schema change).
+- `GITHUB_TOKEN` is set, lifting the API rate limit from 60/hr to 5000/hr.
+
+The library is already imported with **real** embeddings, not the deterministic fake: 37 entries, 7 verified `master_md` and 30 unverified `github_repo` from `3-rt/lattice`. Confirmed dense (zero zero-dimensions per vector) and semantically working. Nothing about the library needs re-running today.
+
+Note the Voyage account has no payment method, so it sits below Tier 1 and throttles hard: a full re-embed takes about 80 seconds per import while the backoff paces it. That is expected, not a bug. Do not re-import unless a task asks you to.
+
+## What is deliberately not today's work
+
+`docs/notes/backlog.md` holds five real findings that are **out of scope for Day 2**: the library chunker granularity problem, master.md pruning, GitHub connector relevance filtering plus adding `3-rt/solpredict`, the silent library wipe on an unreachable private repo, and ruff format adoption. Two of them are forced by Day 3. Do not fix them today, and do not let them pull focus. If you find a sixth, append it to that file rather than acting on it.
+
+## Basil's action items
+
+None. Everything he needed to supply is supplied. If a task turns out to need something from him, write it into `docs/notes/day2-blockers.md`, commit, and stop.
+
+## Definition of done for today
+
+All ten tasks ticked, nothing left uncommitted, `cd api && uv run pytest -q` green, `ruff check .` clean, and one real job run end to end through the live Anthropic API producing a brief with genuine source URLs.
+
+Then run the close-out at the bottom of the plan. The important part: **invoke the `no-mistakes` skill** (not a bare `git push`) to gate the day's work. It runs review, tests, lint, docs, push, PR, and CI in one pass. Gate exactly once for the whole day, fix any findings rather than bypassing them, and never push straight to origin. Finish by writing `docs/notes/day3-startup.md` in the same shape as this file, with the PR number at the top, so tomorrow starts cold-startable too. Do not start Day 3.

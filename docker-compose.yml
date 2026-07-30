@@ -24,6 +24,16 @@ services:
     ports: ["8000:8000"]
     depends_on:
       postgres: { condition: service_healthy }
+  worker:
+    build: ./api
+    command: sh -c "alembic upgrade head && python -m app.worker"
+    environment:
+      DATABASE_URL: postgresql+psycopg://tailor:tailor@postgres:5432/tailor
+      REDIS_URL: redis://redis:6379/0
+    env_file: [{ path: .env, required: false }]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
   web:
     image: node:22-slim
     working_dir: /srv/web
@@ -31,6 +41,7 @@ services:
     command: sh -c "npm install && npm run dev"
     environment:
       API_URL: http://api:8000
+      API_ORIGIN: http://api:8000
     ports: ["3000:3000"]
 
 volumes:
