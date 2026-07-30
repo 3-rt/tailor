@@ -126,7 +126,7 @@ Two new rules. A `##` section carrying `###` subsections becomes one chunk per s
 
 Sub-chunk refs are parent-prefixed (`master.md#projects-lattice`, `master.md#backlog-notes-summerhacks-2026`) so a citation names both the section and the subject. Changing the slug scheme changes every `source_ref`, but `sync_chunks` deletes stale refs under the prefix, so the re-import in Task 11 replaces the old rows cleanly rather than orphaning them.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Replace the whole of `api/tests/test_chunker.py` with:
 
@@ -235,12 +235,12 @@ def test_slug_drops_heading_detail_tail():
     assert chunk.source_ref == "master.md#projects-hermes"
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cd api && uv run pytest tests/test_chunker.py -q`
 Expected: the five new tests fail (a single `Projects` chunk, a single `Backlog / Notes` chunk); the five original tests still pass.
 
-- [ ] **Step 3: Rewrite the chunker**
+- [x] **Step 3: Rewrite the chunker**
 
 Replace the whole of `api/app/library/chunker.py` with:
 
@@ -379,12 +379,12 @@ def chunk_markdown(text: str, source_prefix: str) -> list[Chunk]:
     return chunks
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cd api && uv run pytest tests/test_chunker.py -q`
 Expected: PASS, 11 tests.
 
-- [ ] **Step 5: Confirm the real corpus splits the way it should**
+- [x] **Step 5: Confirm the real corpus splits the way it should**
 
 This is a one-off sanity check on Basil's actual content, not a test. Run:
 
@@ -409,7 +409,7 @@ Two results that look wrong and are not, so do not "fix" them:
 
 If you get a materially different count, the chunker does not match what is written above; re-read it against the code in Step 3 rather than tuning the thresholds by trial and error.
 
-- [ ] **Step 6: Full suite, lint, commit**
+- [x] **Step 6: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .
@@ -3323,4 +3323,3 @@ Do this once all eleven tasks are ticked. It is the last thing you do today.
 - [ ] **Write `docs/notes/day4-startup.md`** in the same shape as `day3-startup.md`: how the day should be run, current delivery state, what is already configured, what is explicitly out of scope, and what Basil must do before Day 4 starts. Two things belong in his action items specifically: **approving the unverified GitHub entries** from Task 11 step 3 (paste the `list-unverified` output so he can approve or reject per entry, and note that `python -m app.cli verify --id <id>` is the per-entry command), and deciding whether the `plan.dropped` list from the live run points at a prompt problem worth fixing before evals. Append any new deferred findings to `docs/notes/backlog.md` rather than fixing them.
 
 - [ ] **Stop.** Do not begin Day 4. Day plans are written just-in-time, one per day, and Day 4's plan does not exist yet.
-
