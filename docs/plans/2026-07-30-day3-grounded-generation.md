@@ -1495,7 +1495,7 @@ git commit -m "feat: vendored resume template and a LaTeX renderer with escaping
 
 The tests skip when `pdflatex` is absent, which is the normal case on Basil's laptop. That is a real coverage gap and it is why the renderer above is tested so heavily and why Task 11 runs a compile inside the container.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `api/tests/test_compile.py`:
 
@@ -1562,12 +1562,12 @@ def test_compile_renders_the_real_template(tmp_path):
     assert out.stat().st_size > 10_000
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail or skip**
+- [x] **Step 2: Run the tests to verify they fail or skip**
 
 Run: `cd api && uv run pytest tests/test_compile.py -q`
 Expected: on a machine without `pdflatex`, 5 skipped. On one with it, FAIL with `ModuleNotFoundError: No module named 'app.tailor.compile'`. Either outcome is fine; do not install TeX Live on the host to make them run.
 
-- [ ] **Step 3: Write the compiler**
+- [x] **Step 3: Write the compiler**
 
 Create `api/app/tailor/compile.py`:
 
@@ -1637,7 +1637,7 @@ def compile_pdf(tex: str, out_dir: Path, name: str = "resume") -> Path:
         return destination
 ```
 
-- [ ] **Step 4: Put a TeX toolchain in the image**
+- [x] **Step 4: Put a TeX toolchain in the image**
 
 In `api/Dockerfile`, insert an apt layer before the `uv` install so the expensive layer caches above the ones that change every build:
 
@@ -1677,7 +1677,7 @@ Create the host directory before the first `docker compose up`, so Docker does n
 mkdir -p data/artifacts
 ```
 
-- [ ] **Step 5: Verify the compile really works in the image**
+- [x] **Step 5: Verify the compile really works in the image**
 
 ```bash
 docker compose build api 2>&1 | tail -5
@@ -1686,7 +1686,7 @@ docker compose run --rm --no-deps api uv run pytest tests/test_compile.py -q 2>&
 
 Expected: 5 passed. If they skip, `pdflatex` did not land in the image and the Dockerfile edit is wrong. If `test_compile_renders_the_real_template` fails, read the `CompileError` message: it is the tail of the pdflatex log and names the missing package or the bad macro.
 
-- [ ] **Step 6: Confirm the compose config still parses**
+- [x] **Step 6: Confirm the compose config still parses**
 
 ```bash
 docker compose config --quiet && echo compose ok
@@ -1695,7 +1695,7 @@ cd api && uv run pytest tests/test_compose.py -q
 
 Expected: `compose ok` and a passing compose test.
 
-- [ ] **Step 7: Full suite, lint, commit**
+- [x] **Step 7: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .
