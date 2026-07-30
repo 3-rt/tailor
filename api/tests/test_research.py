@@ -1,7 +1,7 @@
 import pytest
 
 from app.pipeline.events import Usage
-from app.pipeline.llm import LLMError
+from app.pipeline.llm import LLMError, _with_usage
 from app.pipeline.nodes.research import research_node
 from app.pipeline.state import JobState, ParsedJD, ResearchBrief
 
@@ -118,3 +118,23 @@ def test_research_node_records_a_non_llm_failure_on_state(monkeypatch):
     assert "429 rate limited" in state.error
     assert state.brief is None
     assert usage.web_searches == 2, "billed web searches must survive a non-LLMError failure"
+
+
+def test_research_node_recovers_spend_when_the_search_itself_raises(monkeypatch):
+    """A failure inside research() never returns a usage tuple, so the spend rides on the error.
+
+    Without this the most likely real failure - an SDK error partway through the search loop - reports
+    zero tokens and zero web searches even though earlier turns were billed.
+    """
+
+    def boom(*a, **kw):
+        raise _with_usage(RuntimeError("529 overloaded"), _usage(4))
+
+    monkeypatch.setattr("app.pipeline.nodes.research.research", boom)
+    state, usage = research_node(_state(), llm_client=object())
+
+    assert state.failed_node == "research"
+    assert "529 overloaded" in state.error
+    assert state.brief is None
+    assert usage.input_tokens == 4
+    assert usage.web_searches == 4

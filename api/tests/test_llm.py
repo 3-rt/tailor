@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import BaseModel
 
-from app.pipeline.llm import LLMRefusal, extract, research
+from app.pipeline.llm import LLMRefusal, extract, research, usage_of
 
 
 class Person(BaseModel):
@@ -155,3 +155,55 @@ def test_research_raises_on_refusal():
     client = FakeClient(SimpleNamespace(stop_reason="refusal", usage=_usage(), content=[]))
     with pytest.raises(LLMRefusal):
         research(client, "research Acme")
+
+
+def test_exhausted_resumes_carry_the_spend_already_billed():
+    """Six paused turns each billed tokens and searches; giving up must not erase them."""
+    paused = SimpleNamespace(
+        stop_reason="pause_turn",
+        usage=_usage(server_tool_use=SimpleNamespace(web_search_requests=1)),
+        content=[SimpleNamespace(type="text", text="partial")],
+    )
+    client = FakeClient([paused] * 20)
+    with pytest.raises(RuntimeError) as caught:
+        research(client, "research Acme")
+
+    spent = usage_of(caught.value)
+    assert spent.input_tokens == 60, "every attempted turn billed and must be accounted for"
+    assert spent.web_searches == 6
+
+
+def test_a_sdk_error_mid_loop_carries_the_earlier_turns_spend():
+    """The first turn's web searches are billed whether or not a resumed turn then fails."""
+
+    class FailsAfterFirstTurn(FakeMessages):
+        def create(self, **kwargs):
+            self._recorder.append(kwargs)
+            if len(self._recorder) == 1:
+                return SimpleNamespace(
+                    stop_reason="pause_turn",
+                    usage=_usage(server_tool_use=SimpleNamespace(web_search_requests=3)),
+                    content=[SimpleNamespace(type="text", text="partial")],
+                )
+            raise RuntimeError("529 overloaded")
+
+    client = FakeClient(None)
+    client.messages = FailsAfterFirstTurn(None, client.calls)
+
+    with pytest.raises(RuntimeError, match="529 overloaded") as caught:
+        research(client, "research Acme")
+
+    spent = usage_of(caught.value)
+    assert spent.input_tokens == 10
+    assert spent.web_searches == 3
+
+
+def test_a_refusal_carries_the_spend_of_the_refused_turn():
+    client = FakeClient(SimpleNamespace(stop_reason="refusal", usage=_usage(), content=[]))
+    with pytest.raises(LLMRefusal) as caught:
+        research(client, "research Acme")
+    assert usage_of(caught.value).input_tokens == 10
+
+
+def test_usage_of_is_zero_for_an_error_that_billed_nothing():
+    assert usage_of(RuntimeError("boom")).input_tokens == 0

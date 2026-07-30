@@ -1,3 +1,4 @@
+import socket
 from pathlib import Path
 
 import httpx
@@ -173,6 +174,50 @@ def test_fetch_url_follows_a_redirect_to_another_public_host(monkeypatch):
 def test_fetch_url_refuses_a_non_http_scheme():
     with pytest.raises(BlockedURL):
         fetch_url("file:///etc/passwd")
+
+
+def test_fetch_url_treats_a_malformed_url_as_blocked():
+    """urlsplit raises a bare ValueError on a broken authority, which would otherwise escape the node.
+
+    POST /jobs classifies any http:// string as a url, so a typo like this arrives from real input.
+    """
+    for url in ("http://[::1", "http://example.com:notaport/jobs/1"):
+        with pytest.raises(BlockedURL):
+            fetch_url(url)
+
+
+def test_fetch_url_treats_an_unresolvable_host_as_blocked(monkeypatch):
+    def unresolvable(host, port, **kw):
+        raise socket.gaierror("Name or service not known")
+
+    monkeypatch.setattr("app.pipeline.nodes.ingest.socket.getaddrinfo", unresolvable)
+    with pytest.raises(BlockedURL):
+        fetch_url("http://no-such-host.example/jobs/1")
+
+
+def test_fetch_url_treats_an_invalid_idna_host_as_blocked(monkeypatch):
+    """getaddrinfo raises UnicodeError, not gaierror, for a label that cannot be IDNA-encoded."""
+
+    def bad_label(host, port, **kw):
+        raise UnicodeError("label too long")
+
+    monkeypatch.setattr("app.pipeline.nodes.ingest.socket.getaddrinfo", bad_label)
+    with pytest.raises(BlockedURL):
+        fetch_url("http://" + "a" * 300 + ".example/jobs/1")
+
+
+def test_ingest_falls_back_to_raw_text_when_the_url_is_malformed(monkeypatch):
+    """The whole point of normalizing these errors: a bad url degrades to paste, it does not fail the run."""
+    parsed = ParsedJD(company="Acme", role="Engineer", requirements=[], questions=[])
+    stub = StubLLM(parsed)
+    monkeypatch.setattr("app.pipeline.nodes.ingest.extract", stub)
+
+    state = _state(source_kind="url", source_value="http://[::1")
+    state, _ = ingest_node(state, llm_client=object())
+
+    assert state.failed_node is None, "a malformed url must not fail the run"
+    assert state.parsed.company == "Acme"
+    assert "http://[::1" in stub.prompts[0]
 
 
 def test_fetch_url_refuses_a_host_on_the_private_network(monkeypatch):

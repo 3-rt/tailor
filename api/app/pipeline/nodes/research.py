@@ -1,5 +1,5 @@
 from app.pipeline.events import Usage
-from app.pipeline.llm import extract, research
+from app.pipeline.llm import extract, research, usage_of
 from app.pipeline.state import JobState, ResearchBrief
 
 RESEARCH_PROMPT = """Research the company {company} for a candidate applying to the role of {role}.
@@ -28,6 +28,7 @@ def research_node(state: JobState, llm_client) -> tuple[JobState, Usage]:
         raise ValueError("research_node requires a parsed JD; run ingest first")
 
     # Tracked outside the try so a failure in the second call still reports what the first one spent.
+    # A failure inside research() never binds this at all, so its spend rides on the error instead.
     search_usage = Usage.zero()
     try:
         findings, sources, search_usage = research(
@@ -39,7 +40,7 @@ def research_node(state: JobState, llm_client) -> tuple[JobState, Usage]:
         # Deliberately blind: a rate limit or transport error from the SDK is not an LLMError, and
         # letting one escape would break this node's contract and discard the web searches the first
         # call already billed. run_pipeline's own boundary stays the backstop for anything worse.
-        return state.model_copy(update={"failed_node": "research", "error": str(exc)}), search_usage
+        return state.model_copy(update={"failed_node": "research", "error": str(exc)}), search_usage + usage_of(exc)
 
     # Sources come from the search results, never from generation, so a citation always points at a real page.
     brief = brief.model_copy(update={"sources": sources})

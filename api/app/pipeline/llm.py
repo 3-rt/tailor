@@ -17,6 +17,22 @@ class LLMRefusal(LLMError):
     """Safety classifiers declined the request. HTTP was 200 and content is empty or partial."""
 
 
+def _with_usage(exc: Exception, usage: Usage) -> Exception:
+    """Record spend already billed on the failure that ends a call.
+
+    A turn that billed tokens and web searches is billed whether or not a later turn fails, and the
+    raw counts exist so a report can recompute cost. Losing them on the failure path would undercount
+    real spend, so the caller recovers them with usage_of.
+    """
+    exc.partial_usage = usage
+    return exc
+
+
+def usage_of(exc: Exception) -> Usage:
+    """Spend already billed before exc was raised, or zero when the failure billed nothing."""
+    return getattr(exc, "partial_usage", None) or Usage.zero()
+
+
 @lru_cache(maxsize=1)
 def get_client() -> anthropic.Anthropic:
     return anthropic.Anthropic(api_key=settings.anthropic_api_key)
@@ -36,7 +52,11 @@ def extract(client, prompt: str, schema: type[BaseModel], max_tokens: int = 4096
         messages=[{"role": "user", "content": prompt}],
     )
     if resp.stop_reason == "refusal":
-        raise LLMRefusal(f"model declined the extraction request: {getattr(resp, 'stop_details', None)}")
+        # A refusal still billed the turn, so the counts travel with the error.
+        raise _with_usage(
+            LLMRefusal(f"model declined the extraction request: {getattr(resp, 'stop_details', None)}"),
+            Usage.from_response(resp),
+        )
     return resp.parsed_output, Usage.from_response(resp)
 
 
@@ -53,16 +73,23 @@ def research(client, prompt: str, max_uses: int = 5, max_tokens: int = 8192):
     sources: list[str] = []
 
     for _ in range(MAX_PAUSE_RESUMES + 1):
-        resp = client.messages.create(
-            model=settings.anthropic_model,
-            max_tokens=max_tokens,
-            tools=[{"type": "web_search_20260209", "name": "web_search", "max_uses": max_uses}],
-            messages=messages,
-        )
+        try:
+            resp = client.messages.create(
+                model=settings.anthropic_model,
+                max_tokens=max_tokens,
+                tools=[{"type": "web_search_20260209", "name": "web_search", "max_uses": max_uses}],
+                messages=messages,
+            )
+        except Exception as exc:
+            # An SDK error on a resumed turn does not un-bill the turns before it.
+            _with_usage(exc, total)
+            raise
         total = total + Usage.from_response(resp)
 
         if resp.stop_reason == "refusal":
-            raise LLMRefusal(f"model declined the research request: {getattr(resp, 'stop_details', None)}")
+            raise _with_usage(
+                LLMRefusal(f"model declined the research request: {getattr(resp, 'stop_details', None)}"), total
+            )
 
         text = _text_of(resp)
         if text:
@@ -78,7 +105,7 @@ def research(client, prompt: str, max_uses: int = 5, max_tokens: int = 8192):
         # the API resumes on its own, so no extra user message is added.
         messages = [{"role": "user", "content": prompt}, {"role": "assistant", "content": resp.content}]
 
-    raise RuntimeError(f"research still paused after {MAX_PAUSE_RESUMES} resumes")
+    raise _with_usage(RuntimeError(f"research still paused after {MAX_PAUSE_RESUMES} resumes"), total)
 
 
 def _text_of(resp) -> str:

@@ -44,7 +44,8 @@ class BlockedURL(httpx.HTTPError):
 def _resolve(host: str, port: int) -> list[str]:
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except socket.gaierror as exc:
+    except (socket.gaierror, UnicodeError) as exc:
+        # UnicodeError covers an over-long or otherwise invalid IDNA label, which never reaches DNS.
         raise BlockedURL(f"could not resolve {host}") from exc
     return [info[4][0] for info in infos]
 
@@ -55,20 +56,28 @@ def _assert_public(url: str) -> None:
     A posting url is also a request the worker makes from inside a private network, so loopback,
     private, link-local, and otherwise reserved addresses are rejected before the connection.
     """
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https"):
-        raise BlockedURL(f"refusing to fetch a non-http(s) url: {url}")
-    if not parts.hostname:
-        raise BlockedURL(f"refusing to fetch a url with no host: {url}")
+    # urlsplit and the hostname and port properties all raise a bare ValueError on a malformed
+    # authority such as http://[::1 or an out-of-range port. Any string starting with http:// is
+    # classified as a url, so those are reachable from pasted input and must degrade to paste.
     try:
-        port = parts.port or (443 if parts.scheme == "https" else 80)
+        parts = urlsplit(url)
+        scheme, hostname, port = parts.scheme, parts.hostname, parts.port
     except ValueError as exc:
-        raise BlockedURL(f"refusing to fetch a url with an invalid port: {url}") from exc
+        raise BlockedURL(f"refusing to fetch a malformed url: {url}") from exc
 
-    for address in _resolve(parts.hostname, port):
-        ip = ipaddress.ip_address(address)
+    if scheme not in ("http", "https"):
+        raise BlockedURL(f"refusing to fetch a non-http(s) url: {url}")
+    if not hostname:
+        raise BlockedURL(f"refusing to fetch a url with no host: {url}")
+    port = port or (443 if scheme == "https" else 80)
+
+    for address in _resolve(hostname, port):
+        try:
+            ip = ipaddress.ip_address(address)
+        except ValueError as exc:
+            raise BlockedURL(f"refusing to fetch {hostname}: unparseable address {address}") from exc
         if not ip.is_global or ip.is_multicast:
-            raise BlockedURL(f"refusing to fetch {parts.hostname}: resolves to non-public address {ip}")
+            raise BlockedURL(f"refusing to fetch {hostname}: resolves to non-public address {ip}")
 
 
 def _assert_textual(resp: httpx.Response) -> None:
