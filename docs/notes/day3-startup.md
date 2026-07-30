@@ -1,6 +1,6 @@
 # Day 3 startup and handoff
 
-**Day 2 PR:** [#2](https://github.com/3-rt/tailor/pull/2) - open, merge-clean, and published after the no-mistakes gate passed; GitHub currently has no separate CI checks configured. No-mistakes found and fixed pipeline failure accounting, replay and resume gaps, SSRF and response-boundary issues, queue durability, source grounding, SSE cursor handling, worker recovery, and fresh-stack migration ordering.
+**Day 2 PR:** [#2](https://github.com/3-rt/tailor/pull/2) - merged into `main` as `22d82f2` after the no-mistakes gate passed; GitHub had no separate CI checks configured. No-mistakes found and fixed pipeline failure accounting, replay and resume gaps, SSRF and response-boundary issues, queue durability, source grounding, SSE cursor handling, worker recovery, and fresh-stack migration ordering.
 
 Read this first. Day 3's plan does not exist yet; write it just in time with the `writing-plans` workflow from the approved spec and the forced backlog items named below. Do not begin implementation until Basil approves the plan.
 
@@ -10,7 +10,7 @@ Preserve the day-by-day process: write one bounded implementation plan, then exe
 
 ## Where things stand
 
-Day 2 is complete on branch `worktree-day2-pipeline-exec`. PR #2 contains the checkpointed ingest and research pipeline, Redis worker, jobs and events storage, replayable SSE API, bare `/runs` page, all review and test fixes through implementation head `63a0881`, and this final handoff commit. The PR is ready for Basil to review and merge; do not merge it on his behalf.
+Day 2 is complete and merged into `main`. PR #2 contains the checkpointed ingest and research pipeline, Redis worker, jobs and events storage, replayable SSE API, bare `/runs` page, and all review and test fixes through the final Day 2 head.
 
 The pipeline accepts a pasted job URL or raw text, checkpoints after each node, resumes unfinished work, records token and latency events, and produces a research brief grounded in genuine source URLs. The live Anthropic end-to-end run completed successfully, and the final no-mistakes run passed review, tests, documentation, lint, push, PR creation, and its CI phase with no registered GitHub checks.
 
@@ -32,4 +32,4 @@ Day 3 is limited to the tailor and draft nodes plus the retrieval prerequisites 
 
 ## Basil's action items
 
-Review and merge PR #2. Before approving the Day 3 plan, choose whether the GitHub connector should be relevance-filtered or cut to master.md-only; the approved spec allows either path.
+Before approving the Day 3 plan, choose whether the GitHub connector should be relevance-filtered or cut to master.md-only; the approved spec allows either path.
