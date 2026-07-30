@@ -26,7 +26,7 @@ services:
       postgres: { condition: service_healthy }
   worker:
     build: ./api
-    command: python -m app.worker
+    command: sh -c "alembic upgrade head && python -m app.worker"
     environment:
       DATABASE_URL: postgresql+psycopg://tailor:tailor@postgres:5432/tailor
       REDIS_URL: redis://redis:6379/0
