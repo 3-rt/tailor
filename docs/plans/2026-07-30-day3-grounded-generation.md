@@ -1159,7 +1159,7 @@ The template is a vendored copy of `~/Documents/Resumes/Basil_liu_Resume.tex`, w
 
 **Note for the backlog, not for today:** the vendored template carries Basil's real phone number and email. The repo is private, so this is fine now, but it should be parameterized before the repo is ever made public. Record it in `docs/notes/backlog.md` during the close-out; do not build a config layer for it today.
 
-- [ ] **Step 1: Vendor the template**
+- [x] **Step 1: Vendor the template**
 
 ```bash
 mkdir -p api/app/tailor && touch api/app/tailor/__init__.py
@@ -1180,7 +1180,7 @@ diff <(grep -c '' ~/Documents/Resumes/Basil_liu_Resume.tex) <(grep -c '' api/app
 
 Expected: the three marker lines at the three places above. The line counts will differ (that is the point); the `diff` is only there to show you the delta is the removed blocks and nothing else.
 
-- [ ] **Step 2: Add the plan models**
+- [x] **Step 2: Add the plan models**
 
 Append to `api/app/pipeline/state.py`:
 
@@ -1230,7 +1230,7 @@ class BulletPlan(BaseModel):
     dropped: list[str] = Field(default_factory=list)
 ```
 
-- [ ] **Step 3: Write the failing tests**
+- [x] **Step 3: Write the failing tests**
 
 Create `api/tests/test_render.py`:
 
@@ -1354,12 +1354,12 @@ def test_render_refuses_a_plan_with_no_usable_entries():
         render_resume(_plan(projects=[]))
 ```
 
-- [ ] **Step 4: Run the tests to verify they fail**
+- [x] **Step 4: Run the tests to verify they fail**
 
 Run: `cd api && uv run pytest tests/test_render.py -q`
 Expected: FAIL with `ModuleNotFoundError: No module named 'app.tailor.render'`.
 
-- [ ] **Step 5: Write the renderer**
+- [x] **Step 5: Write the renderer**
 
 Create `api/app/tailor/render.py`:
 
@@ -1463,12 +1463,12 @@ def render_resume(plan: BulletPlan, template: Path = TEMPLATE) -> str:
     )
 ```
 
-- [ ] **Step 6: Run the tests to verify they pass**
+- [x] **Step 6: Run the tests to verify they pass**
 
 Run: `cd api && uv run pytest tests/test_render.py -q`
 Expected: PASS, 10 tests.
 
-- [ ] **Step 7: Full suite, lint, commit**
+- [x] **Step 7: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .
