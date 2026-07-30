@@ -548,7 +548,7 @@ Three changes, all forced by citations. Results must carry `source_ref`, because
 
 `verified_only` is keyword-only with **no default**. Every call site has to say what it wants. A default here would be a latent bug: the wrong one silently lets an unapproved GitHub entry become a citation in a real application.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `api/tests/test_search.py`:
 
@@ -592,12 +592,12 @@ def test_results_carry_source_ref_and_full_content(session):
 
 Update the two existing calls in that file to pass the new argument: `search_library(session, FakeEmbedder(), "multi agent orchestration router", verified_only=False)`, `search_library(session, FakeEmbedder(), "Stagehand", verified_only=False)`, `search_library(session, FakeEmbedder(), "telemetry", k=30, verified_only=False)` and `search_library(session, FakeEmbedder(), "project", k=2, verified_only=False)`.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cd api && uv run pytest tests/test_search.py -q`
 Expected: FAIL with `TypeError: search_library() got an unexpected keyword argument 'verified_only'`.
 
-- [ ] **Step 3: Rewrite the search module**
+- [x] **Step 3: Rewrite the search module**
 
 Replace the whole of `api/app/library/search.py` with:
 
@@ -685,7 +685,7 @@ def search_library(
     ]
 ```
 
-- [ ] **Step 4: Update the two call sites**
+- [x] **Step 4: Update the two call sites**
 
 In `api/app/main.py`, drop the `from dataclasses import asdict` import and replace `library_search`:
 
@@ -721,12 +721,12 @@ def search(query: str, verified_only: bool = typer.Option(False, "--verified-onl
             typer.echo(f"{r.score:.4f}  {r.source_ref}  {r.title}{flag}")
 ```
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `cd api && uv run pytest tests/test_search.py tests/test_cli.py -q`
 Expected: PASS. `test_search_endpoint_shape` still asserts `snippet`, which the endpoint still emits.
 
-- [ ] **Step 6: Full suite, lint, commit**
+- [x] **Step 6: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .

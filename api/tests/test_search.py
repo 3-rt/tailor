@@ -30,14 +30,16 @@ def seed(session):
 
 def test_vector_overlap_ranks_first(session):
     seed(session)
-    results = search_library(session, FakeEmbedder(), "multi agent orchestration router")
+    results = search_library(
+        session, FakeEmbedder(), "multi agent orchestration router", verified_only=False
+    )
     assert results[0].title == "Lattice"
     assert results[0].verified is True
 
 
 def test_full_text_finds_exact_term(session):
     seed(session)
-    results = search_library(session, FakeEmbedder(), "Stagehand")
+    results = search_library(session, FakeEmbedder(), "Stagehand", verified_only=False)
     assert results[0].title == "Hermes"
 
 
@@ -52,13 +54,13 @@ def test_fts_top_match_survives_many_candidates(session):
         "master.md#target",
     )
     sync_chunks(session, FakeEmbedder(), fillers + [target], source="master_md", verified=True, ref_prefix="master.md#")
-    results = search_library(session, FakeEmbedder(), "telemetry", k=30)
+    results = search_library(session, FakeEmbedder(), "telemetry", k=30, verified_only=False)
     assert any(r.title == "Target" for r in results)
 
 
 def test_k_limits_results(session):
     seed(session)
-    assert len(search_library(session, FakeEmbedder(), "project", k=2)) <= 2
+    assert len(search_library(session, FakeEmbedder(), "project", k=2, verified_only=False)) <= 2
 
 
 def test_search_endpoint_shape(session):
@@ -68,3 +70,53 @@ def test_search_endpoint_shape(session):
     assert resp.status_code == 200
     body = resp.json()
     assert body and {"entry_id", "title", "snippet", "source", "verified", "score"} <= set(body[0])
+
+
+def seed_mixed(session):
+    seed(session)
+    sync_chunks(
+        session,
+        FakeEmbedder(),
+        [
+            Chunk(
+                "Draft Repo",
+                "## Draft Repo\nMulti agent orchestration notes pulled from a public repository.",
+                "o/r/README.md#draft-repo",
+            )
+        ],
+        source="github_repo",
+        verified=False,
+        ref_prefix="o/r/",
+    )
+
+
+def test_verified_only_excludes_unapproved_entries(session):
+    seed_mixed(session)
+    results = search_library(
+        session, FakeEmbedder(), "multi agent orchestration", verified_only=True
+    )
+    assert results, "the verified corpus should still match"
+    assert all(r.verified for r in results)
+    assert all(r.title != "Draft Repo" for r in results)
+
+
+def test_unverified_entries_are_reachable_when_asked_for(session):
+    seed_mixed(session)
+    results = search_library(
+        session, FakeEmbedder(), "multi agent orchestration", k=20, verified_only=False
+    )
+    assert any(r.title == "Draft Repo" for r in results)
+
+
+def test_results_carry_source_ref_and_full_content(session):
+    seed(session)
+    lattice = next(
+        r
+        for r in search_library(
+            session, FakeEmbedder(), "orchestration", verified_only=False
+        )
+        if r.title == "Lattice"
+    )
+    assert lattice.source_ref == "master.md#lattice"
+    assert lattice.content.startswith("## Lattice")
+    assert "DAG workflows" in lattice.content

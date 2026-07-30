@@ -1,5 +1,3 @@
-from dataclasses import asdict
-
 from fastapi import Depends, FastAPI
 from sqlalchemy.orm import Session
 
@@ -18,5 +16,19 @@ def health() -> dict:
 
 
 @app.get("/library/search")
-def library_search(q: str, k: int = 8, session: Session = Depends(get_session)) -> list[dict]:
-    return [asdict(r) for r in search_library(session, get_embedder(), q, k)]
+def library_search(
+    q: str, k: int = 8, verified_only: bool = False, session: Session = Depends(get_session)
+) -> list[dict]:
+    """Debug view over the library. Defaults to showing unverified entries too, unlike the pipeline."""
+    return [
+        {
+            "entry_id": r.entry_id,
+            "source_ref": r.source_ref,
+            "title": r.title,
+            "snippet": r.content[:300],
+            "source": r.source,
+            "verified": r.verified,
+            "score": r.score,
+        }
+        for r in search_library(session, get_embedder(), q, k=k, verified_only=verified_only)
+    ]
