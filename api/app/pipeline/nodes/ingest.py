@@ -1,12 +1,12 @@
 import ipaddress
 import re
 import socket
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
 from app.pipeline.events import Usage
-from app.pipeline.llm import extract
+from app.pipeline.llm import extract, usage_of
 from app.pipeline.state import JobState, ParsedJD
 
 INGEST_PROMPT = """Extract the structured fields from this job posting.
@@ -55,7 +55,7 @@ def _resolve(host: str, port: int) -> list[str]:
     return [info[4][0] for info in infos]
 
 
-def _assert_public(url: str) -> None:
+def _assert_public(url: str) -> str:
     """Refuse anything that is not a public http(s) page.
 
     A posting url is also a request the worker makes from inside a private network, so loopback,
@@ -76,13 +76,17 @@ def _assert_public(url: str) -> None:
         raise BlockedURL(f"refusing to fetch a url with no host: {url}")
     port = port or (443 if scheme == "https" else 80)
 
-    for address in _resolve(hostname, port):
+    addresses = _resolve(hostname, port)
+    if not addresses:
+        raise BlockedURL(f"could not resolve {hostname}")
+    for address in addresses:
         try:
             ip = ipaddress.ip_address(address)
         except ValueError as exc:
             raise BlockedURL(f"refusing to fetch {hostname}: unparseable address {address}") from exc
         if not ip.is_global or ip.is_multicast:
             raise BlockedURL(f"refusing to fetch {hostname}: resolves to non-public address {ip}")
+    return addresses[0]
 
 
 def _assert_textual(resp: httpx.Response) -> None:
@@ -128,15 +132,22 @@ def fetch_url(url: str, client: httpx.Client | None = None) -> str:
     client = client or httpx.Client(timeout=20)
     try:
         for _ in range(MAX_REDIRECTS + 1):
-            _assert_public(url)
+            address = _assert_public(url)
+            original = httpx.URL(url)
+            headers = {
+                "Host": original.netloc.decode("ascii"),
+                "User-Agent": "Mozilla/5.0 (compatible; TailorBot/0.1)",
+            }
+            extensions = {"sni_hostname": original.host.encode("ascii")} if original.scheme == "https" else {}
             with client.stream(
                 "GET",
-                url,
-                headers={"User-Agent": "Mozilla/5.0 (compatible; TailorBot/0.1)"},
+                original.copy_with(host=address),
+                headers=headers,
+                extensions=extensions,
                 follow_redirects=False,
             ) as resp:
                 if resp.has_redirect_location:
-                    url = str(resp.next_request.url)
+                    url = urljoin(url, resp.headers["location"])
                     continue
                 resp.raise_for_status()
                 _assert_textual(resp)
@@ -170,6 +181,6 @@ def ingest_node(state: JobState, llm_client, http_client: httpx.Client | None = 
         # Deliberately blind: a rate limit or transport error from the SDK is not an LLMError, and
         # letting one escape would hard-fail the run, which is exactly what this node promises never
         # to do. run_pipeline's own boundary stays the backstop for anything worse.
-        return state.model_copy(update={"failed_node": "ingest", "error": str(exc)}), Usage.zero()
+        return state.model_copy(update={"failed_node": "ingest", "error": str(exc)}), usage_of(exc)
 
     return state.model_copy(update={"parsed": parsed, "failed_node": None, "error": None}), usage

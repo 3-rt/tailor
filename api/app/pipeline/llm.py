@@ -90,6 +90,7 @@ def research(client, prompt: str, max_uses: int = 5, max_tokens: int = 16384):
     # here rather than read off the final one.
     chunks: list[str] = []
     sources: list[str] = []
+    paused_content: list = []
 
     for _ in range(MAX_PAUSE_RESUMES + 1):
         try:
@@ -125,9 +126,8 @@ def research(client, prompt: str, max_uses: int = 5, max_tokens: int = 16384):
         if resp.stop_reason != "pause_turn":
             return "\n".join(chunks), sources, total
 
-        # The server-side loop hit its iteration limit mid-turn. Re-send with the paused turn appended;
-        # the API resumes on its own, so no extra user message is added.
-        messages = [{"role": "user", "content": prompt}, {"role": "assistant", "content": resp.content}]
+        paused_content.extend(resp.content)
+        messages = [{"role": "user", "content": prompt}, {"role": "assistant", "content": paused_content}]
 
     raise _with_usage(RuntimeError(f"research still paused after {MAX_PAUSE_RESUMES} resumes"), total)
 

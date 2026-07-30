@@ -3,7 +3,7 @@ import time
 
 from app.db import SessionLocal
 from app.pipeline.llm import get_client
-from app.queue import QUEUE_KEY, get_redis, process_one, recover_orphans
+from app.queue import QUEUE_KEY, get_redis, process_one, recover_orphans, recover_pending
 
 log = logging.getLogger("tailor.worker")
 
@@ -12,6 +12,10 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     redis_client = get_redis()
     llm_client = get_client()
+
+    recovered_pending = recover_pending(redis_client)
+    if recovered_pending:
+        log.warning("requeued %s job(s) left in processing by a previous worker", recovered_pending)
 
     # Nothing can legitimately be mid-run before the poll loop starts, so anything in flight now was
     # stranded by a previous process that died without releasing it.

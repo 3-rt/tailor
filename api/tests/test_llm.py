@@ -142,6 +142,18 @@ def test_research_resumes_on_pause_turn():
     assert usage.input_tokens == 20, "usage must accumulate across resumed turns"
 
 
+def test_research_accumulates_the_open_assistant_turn_across_multiple_pauses():
+    first = SimpleNamespace(stop_reason="pause_turn", usage=_usage(), content=[SimpleNamespace(type="text", text="one")])
+    second = SimpleNamespace(stop_reason="pause_turn", usage=_usage(), content=[SimpleNamespace(type="text", text="two")])
+    done = SimpleNamespace(stop_reason="end_turn", usage=_usage(), content=[SimpleNamespace(type="text", text="three")])
+    client = FakeClient([first, second, done])
+
+    research(client, "research Acme")
+
+    assistant_content = client.calls[2]["messages"][1]["content"]
+    assert [block.text for block in assistant_content] == ["one", "two"]
+
+
 def test_research_gives_up_after_max_resumes():
     paused = SimpleNamespace(
         stop_reason="pause_turn", usage=_usage(), content=[SimpleNamespace(type="text", text="partial")]

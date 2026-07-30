@@ -2,7 +2,7 @@ import json
 import time
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, field_validator
 from sqlalchemy import select
@@ -110,7 +110,8 @@ def list_events(job_id: uuid.UUID, after_id: int = 0, session: Session = Depends
 @router.get("/{job_id}/events/stream")
 def stream_events(
     job_id: uuid.UUID,
-    after_id: int = 0,
+    after_id: int | None = None,
+    last_event_id: int | None = Header(default=None, alias="Last-Event-ID"),
     session_factory: sessionmaker = Depends(get_session_factory),
 ) -> StreamingResponse:
     """Replay everything after the cursor, then tail until the run reaches a terminal event.
@@ -123,7 +124,7 @@ def stream_events(
     """
 
     def frames():
-        cursor = after_id
+        cursor = after_id if after_id is not None else (last_event_id or 0)
         deadline = time.monotonic() + STREAM_TIMEOUT_SECONDS
         while time.monotonic() < deadline:
             with session_factory() as session:

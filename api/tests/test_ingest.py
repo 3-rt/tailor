@@ -4,7 +4,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from app.pipeline.llm import LLMError
+from app.pipeline.events import Usage
+from app.pipeline.llm import LLMError, _with_usage
 from app.pipeline.nodes.ingest import (
     MAX_BODY_BYTES,
     MAX_REDIRECTS,
@@ -153,6 +154,19 @@ def test_ingest_records_a_non_llm_failure_on_state(monkeypatch):
     assert usage.input_tokens == 0
 
 
+def test_ingest_preserves_usage_when_extraction_fails(monkeypatch):
+    billed = Usage(input_tokens=12, output_tokens=3, cache_read_tokens=0, cache_write_tokens=0, web_searches=0)
+
+    def boom(*args, **kwargs):
+        raise _with_usage(LLMError("model refused"), billed)
+
+    monkeypatch.setattr("app.pipeline.nodes.ingest.extract", boom)
+    state, usage = ingest_node(_state(), llm_client=object())
+
+    assert state.failed_node == "ingest"
+    assert usage == billed
+
+
 def test_fetch_url_strips_html_to_text(monkeypatch):
     _resolves_to(monkeypatch, PUBLIC_IP)
 
@@ -167,6 +181,22 @@ def test_fetch_url_strips_html_to_text(monkeypatch):
     text = fetch_url("https://example.com", client=httpx.Client(transport=httpx.MockTransport(handler)))
     assert "Engineer at Acme" in text
     assert "color:red" not in text and "x=1" not in text
+
+
+def test_fetch_url_connects_to_the_validated_address(monkeypatch):
+    _resolves_to(monkeypatch, PUBLIC_IP)
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["request"] = request
+        return httpx.Response(200, text=POSTING_HTML)
+
+    fetch_url("https://boards.example/jobs/1", client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+    request = seen["request"]
+    assert request.url.host == PUBLIC_IP
+    assert request.headers["host"] == "boards.example"
+    assert request.extensions["sni_hostname"] == b"boards.example"
 
 
 def test_fetch_url_follows_a_redirect_to_another_public_host(monkeypatch):

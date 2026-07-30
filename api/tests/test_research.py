@@ -59,6 +59,20 @@ def test_research_node_keeps_search_urls_as_sources(monkeypatch):
     assert state.brief.sources == ["https://a.example", "https://b.example"]
 
 
+def test_research_node_rejects_findings_without_real_sources(monkeypatch):
+    monkeypatch.setattr(
+        "app.pipeline.nodes.research.research",
+        lambda *args, **kwargs: ("unsupported findings", [], _usage(2)),
+    )
+
+    state, usage = research_node(_state(), llm_client=object())
+
+    assert state.failed_node == "research"
+    assert state.brief is None
+    assert "source" in state.error.lower()
+    assert usage.input_tokens == 2
+
+
 def test_research_node_requires_a_parsed_jd():
     with pytest.raises(ValueError):
         research_node(JobState(job_id="j1", source_kind="text", source_value="jd"), llm_client=object())

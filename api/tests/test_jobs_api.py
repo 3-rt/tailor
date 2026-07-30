@@ -119,6 +119,24 @@ def test_event_stream_replays_history_then_closes_on_a_terminal_event(client, se
     assert "id: " in body, "each frame needs an SSE id so a reconnect can resume"
 
 
+def test_event_stream_resumes_from_last_event_id_header(client, session):
+    job_id = client.post("/jobs", json={"source": "raw jd"}).json()["id"]
+    pk = __import__("uuid").UUID(job_id)
+    events = [Event(job_id=pk, type=name, data={}) for name in ("run.started", "node.finished", "run.finished")]
+    session.add_all(events)
+    session.commit()
+
+    with client.stream(
+        "GET",
+        f"/jobs/{job_id}/events/stream",
+        headers={"Last-Event-ID": str(events[0].id)},
+    ) as resp:
+        body = "".join(resp.iter_text())
+
+    payloads = [json.loads(line[len("data: ") :]) for line in body.splitlines() if line.startswith("data: ")]
+    assert [p["type"] for p in payloads] == ["node.finished", "run.finished"]
+
+
 def test_event_stream_ends_with_an_explicit_timeout_frame(client, session, monkeypatch):
     """A silent close is indistinguishable from a dropped connection, so the deadline says so."""
     monkeypatch.setattr("app.routes.jobs.STREAM_TIMEOUT_SECONDS", 0)

@@ -1,5 +1,6 @@
 from sqlalchemy import select
 
+from app.pipeline import graph as graph_module
 from app.models import Event, Job
 from app.pipeline.events import Usage
 from app.pipeline.graph import run_pipeline
@@ -44,6 +45,22 @@ def test_run_pipeline_walks_both_nodes_and_lands_researched(session, monkeypatch
     assert job.status == "researched"
     assert job.company == "Acme"
     assert job.state["brief"]["summary"] == "Acme builds robots."
+
+
+def test_run_pipeline_executes_the_compiled_state_graph(session, monkeypatch):
+    _patch_nodes(monkeypatch)
+    job = _job(session)
+    original = graph_module.build_graph
+    calls = []
+
+    def tracked_build_graph(*args, **kwargs):
+        calls.append(True)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(graph_module, "build_graph", tracked_build_graph)
+    run_pipeline(session, job, llm_client=object())
+
+    assert calls == [True]
 
 
 def test_run_pipeline_emits_an_event_stream(session, monkeypatch):

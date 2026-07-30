@@ -11,6 +11,7 @@ from app.pipeline.events import record_event
 from app.pipeline.graph import run_pipeline
 
 QUEUE_KEY = "tailor:runs"
+PROCESSING_KEY = "tailor:runs:processing"
 RUNNABLE = ("saved", "failed", "researched")
 # Statuses a job only holds while a worker is actively running it: claim() sets `running`, and
 # save_checkpoint sets `researching` between the two nodes.
@@ -38,15 +39,25 @@ def enqueue(redis_client, job_id: str) -> None:
 
 def dequeue(redis_client, timeout: int = BLOCK_SECONDS) -> str | None:
     try:
-        item = redis_client.brpop(QUEUE_KEY, timeout=timeout)
+        item = redis_client.blmove(QUEUE_KEY, PROCESSING_KEY, timeout, src="RIGHT", dest="LEFT")
     except redis_lib.TimeoutError:
         # A read timeout during a blocking pop means nothing was popped. Treat it as an empty queue
         # so a slow round trip makes the worker poll again rather than crash.
         return None
     if item is None:
         return None
-    _, job_id = item
-    return job_id
+    return item
+
+
+def acknowledge(redis_client, job_id: str) -> None:
+    redis_client.lrem(PROCESSING_KEY, 1, job_id)
+
+
+def recover_pending(redis_client) -> int:
+    recovered = 0
+    while redis_client.lmove(PROCESSING_KEY, QUEUE_KEY, src="RIGHT", dest="LEFT") is not None:
+        recovered += 1
+    return recovered
 
 
 def claim(session: Session, job_id: str) -> Job | None:
@@ -98,6 +109,7 @@ def process_one(session: Session, redis_client, llm_client) -> bool:
 
     job = claim(session, job_id)
     if job is None:
+        acknowledge(redis_client, job_id)
         return False
     session.commit()
 
@@ -111,5 +123,7 @@ def process_one(session: Session, redis_client, llm_client) -> bool:
         if stuck is not None:
             stuck.status = "failed"
             session.commit()
+        acknowledge(redis_client, job_id)
         raise
+    acknowledge(redis_client, job_id)
     return True

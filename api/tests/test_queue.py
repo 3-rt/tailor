@@ -2,6 +2,7 @@ import pytest
 import redis as redis_lib
 from sqlalchemy import select
 
+from app import queue as queue_module
 from app.models import Event, Job
 from app.pipeline.state import JobState
 from app.queue import (
@@ -25,11 +26,24 @@ class FakeRedis:
     def lpush(self, key, value):
         self.lists.setdefault(key, []).insert(0, value)
 
-    def brpop(self, key, timeout=0):
-        items = self.lists.get(key) or []
+    def blmove(self, source, destination, timeout=0, src="LEFT", dest="RIGHT"):
+        items = self.lists.get(source) or []
         if not items:
             return None
-        return (key, items.pop())
+        value = items.pop() if src == "RIGHT" else items.pop(0)
+        target = self.lists.setdefault(destination, [])
+        target.append(value) if dest == "RIGHT" else target.insert(0, value)
+        return value
+
+    def lmove(self, source, destination, src="LEFT", dest="RIGHT"):
+        return self.blmove(source, destination, src=src, dest=dest)
+
+    def lrem(self, key, count, value):
+        items = self.lists.get(key) or []
+        if value not in items:
+            return 0
+        items.remove(value)
+        return 1
 
 
 def _job(session, status="saved") -> Job:
@@ -45,8 +59,23 @@ def test_enqueue_then_dequeue_round_trips():
     enqueue(redis, "job-2")
 
     assert dequeue(redis) == "job-1", "the queue must be FIFO"
+    queue_module.acknowledge(redis, "job-1")
     assert dequeue(redis) == "job-2"
+    queue_module.acknowledge(redis, "job-2")
     assert dequeue(redis) is None
+
+
+def test_dequeue_keeps_the_job_recoverable_until_acknowledged():
+    redis = FakeRedis()
+    enqueue(redis, "job-1")
+
+    assert dequeue(redis) == "job-1"
+    assert redis.lists[QUEUE_KEY] == []
+    assert redis.lists[queue_module.PROCESSING_KEY] == ["job-1"]
+
+    assert queue_module.recover_pending(redis) == 1
+    assert redis.lists[queue_module.PROCESSING_KEY] == []
+    assert redis.lists[QUEUE_KEY] == ["job-1"]
 
 
 def test_enqueue_writes_to_the_shared_key():
@@ -70,7 +99,7 @@ def test_dequeue_treats_a_socket_read_timeout_as_an_empty_queue():
     """A read timeout during a blocking pop means nothing was popped, not that the worker should die."""
 
     class TimingOutRedis:
-        def brpop(self, key, timeout=0):
+        def blmove(self, source, destination, timeout=0, src="LEFT", dest="RIGHT"):
             raise redis_lib.TimeoutError("Timeout reading from socket")
 
     assert dequeue(TimingOutRedis()) is None
@@ -160,6 +189,7 @@ def test_process_one_runs_the_pipeline_for_a_queued_job(session, monkeypatch):
 
     assert process_one(session, redis, llm_client=object()) is True
     assert ran == [job.id]
+    assert redis.lists[queue_module.PROCESSING_KEY] == []
 
 
 def test_process_one_returns_false_on_an_empty_queue(session):
@@ -178,6 +208,7 @@ def test_process_one_marks_the_job_failed_when_the_pipeline_raises(session, monk
     with pytest.raises(RuntimeError):
         process_one(session, redis, llm_client=object())
 
+    assert redis.lists[queue_module.PROCESSING_KEY] == []
     session.rollback()
     session.expire_all()
     assert session.get(Job, job.id).status == "failed", "a crashed run must not leave the job stuck in running"
