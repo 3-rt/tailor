@@ -1,3 +1,5 @@
+import re
+
 import httpx
 from sqlalchemy.orm import Session
 
@@ -28,6 +30,23 @@ def _get(c: httpx.Client, url: str, headers: dict | None = None) -> httpx.Respon
     return resp
 
 
+# Setup, prerequisite and troubleshooting sections describe how to run the repo, not what Basil
+# built. A draft citing "Step 2: Get the device token" as evidence of engineering work is worse than
+# having no second source at all, so they never enter the library. Matching the ref slug rather than
+# the title also catches subsections nested under a skipped section.
+SKIP_SLUG = re.compile(
+    r"(^|-)("
+    r"step-\d|prerequisite|prerequisites|requirement|requirements|troubleshooting|"
+    r"installation|install|setup|getting-started|quickstart|quick-start|running|usage|"
+    r"configuration|config|environment-variables|license|contributing|changelog|faq|support"
+    r")(-|$)"
+)
+
+
+def is_substantive(chunk: Chunk) -> bool:
+    return SKIP_SLUG.search(chunk.source_ref.rsplit("#", 1)[-1]) is None
+
+
 def fetch_repo_docs(repo: str, client: httpx.Client | None = None) -> list[tuple[str, str]]:
     """(path, markdown) for the repo README plus every .md file directly under docs/."""
     c = _client(client)
@@ -50,5 +69,5 @@ def import_github(
 ) -> ImportStats:
     chunks: list[Chunk] = []
     for path, text in fetch_repo_docs(repo, client):
-        chunks.extend(chunk_markdown(text, source_prefix=f"{repo}/{path}"))
+        chunks.extend(c for c in chunk_markdown(text, source_prefix=f"{repo}/{path}") if is_substantive(c))
     return sync_chunks(session, embedder, chunks, source="github_repo", verified=False, ref_prefix=f"{repo}/")

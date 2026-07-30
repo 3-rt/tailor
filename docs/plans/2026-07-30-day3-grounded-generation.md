@@ -433,7 +433,7 @@ The connector imported setup documentation rather than engineering substance: `S
 
 The filter matches the chunk's ref slug rather than its title, because after Task 1 a subsection under `## Setup` carries a parent-prefixed slug (`setup-get-the-device-token`) whose own title (`Get the device token`) looks innocuous. Matching the slug catches both the section and everything under it. This filter is a noise reducer, not a safety boundary: the real backstop is that GitHub entries are imported unverified and are not citable until Basil approves them.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `api/tests/test_github.py`:
 
@@ -478,12 +478,12 @@ def test_filter_reaches_subsections_of_a_skipped_section(session):
     assert not any("get-the-device-token" in ref for ref in refs)
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `cd api && uv run pytest tests/test_github.py -q`
 Expected: FAIL, the imported titles include `Prerequisites`, `Step 2` and `Troubleshooting`.
 
-- [ ] **Step 3: Add the filter**
+- [x] **Step 3: Add the filter**
 
 In `api/app/library/github.py`, add `import re` at the top of the imports, then add above `fetch_repo_docs`:
 
@@ -517,12 +517,12 @@ def import_github(
     return sync_chunks(session, embedder, chunks, source="github_repo", verified=False, ref_prefix=f"{repo}/")
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cd api && uv run pytest tests/test_github.py -q`
 Expected: PASS. The pre-existing `test_import_github_is_unverified` still expects `imported == 2`, and the fixture's `Overview` and `Architecture` sections both survive the filter, so it stays green.
 
-- [ ] **Step 5: Full suite, lint, commit**
+- [x] **Step 5: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .
