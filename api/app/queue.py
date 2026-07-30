@@ -1,14 +1,20 @@
 import uuid
+from functools import lru_cache
 
 import redis as redis_lib
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import Job
+from app.pipeline.events import record_event
 from app.pipeline.graph import run_pipeline
 
 QUEUE_KEY = "tailor:runs"
 RUNNABLE = ("saved", "failed", "researched")
+# Statuses a job only holds while a worker is actively running it: claim() sets `running`, and
+# save_checkpoint sets `researching` between the two nodes.
+IN_FLIGHT = ("running", "researching")
 
 # How long one blocking pop waits on the server for a job to arrive.
 BLOCK_SECONDS = 5
@@ -17,7 +23,10 @@ BLOCK_SECONDS = 5
 SOCKET_TIMEOUT_SECONDS = BLOCK_SECONDS + 5
 
 
+@lru_cache(maxsize=1)
 def get_redis() -> redis_lib.Redis:
+    # Cached like get_client in llm.py: this is a FastAPI dependency, and from_url builds a whole
+    # connection pool per call, so the API would open one for every single LPUSH without this.
     return redis_lib.Redis.from_url(
         settings.redis_url, decode_responses=True, socket_timeout=SOCKET_TIMEOUT_SECONDS
     )
@@ -57,6 +66,28 @@ def claim(session: Session, job_id: str) -> Job | None:
     job.status = "running"
     session.flush()
     return job
+
+
+def recover_orphans(session: Session) -> int:
+    """Release jobs a dead worker left mid-run. Returns how many were recovered.
+
+    A SIGKILL, an OOM, or a container restart skips process_one's failure handler, so the row keeps an
+    in-flight status that claim() will never accept again and only a manual database edit could clear.
+    This deployment runs a single worker, and that is what makes the sweep safe: when the worker boots,
+    no run is in progress, so every in-flight row belongs to a process that is already gone. Widening
+    RUNNABLE instead would defeat claim(), which exists to stop a job from running twice at once.
+
+    `failed` is already retryable through the existing path, and the checkpoint in jobs.state survives,
+    so the retry resumes at the node that was interrupted rather than starting over.
+    """
+    orphans = session.scalars(select(Job).where(Job.status.in_(IN_FLIGHT))).all()
+    for job in orphans:
+        job.status = "failed"
+        # The SSE contract is that a run always ends on a terminal frame, and this is the moment the
+        # interrupted run is known to be over, so a stream still open on it can stop waiting.
+        record_event(session, job.id, "run.failed", data={"error": "worker restarted mid-run"})
+    session.commit()
+    return len(orphans)
 
 
 def process_one(session: Session, redis_client, llm_client) -> bool:

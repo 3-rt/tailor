@@ -17,6 +17,14 @@ class LLMRefusal(LLMError):
     """Safety classifiers declined the request. HTTP was 200 and content is empty or partial."""
 
 
+class LLMTruncated(LLMError):
+    """The turn hit max_tokens before finishing, so its content is a fragment rather than an answer.
+
+    HTTP was 200 and the content reads like a complete response, which is exactly why this fails loudly:
+    a half-written brief shaped into a typed result is indistinguishable from a good one downstream.
+    """
+
+
 def _with_usage(exc: Exception, usage: Usage) -> Exception:
     """Record spend already billed on the failure that ends a call.
 
@@ -57,13 +65,24 @@ def extract(client, prompt: str, schema: type[BaseModel], max_tokens: int = 4096
             LLMRefusal(f"model declined the extraction request: {getattr(resp, 'stop_details', None)}"),
             Usage.from_response(resp),
         )
+    if resp.stop_reason == "max_tokens":
+        # Truncated structured output is incomplete JSON, so parsed_output is unusable. Failing here
+        # names the real cause instead of letting a None parse surface as a confusing error downstream.
+        raise _with_usage(
+            LLMTruncated(f"extraction hit the {max_tokens} token cap before finishing"),
+            Usage.from_response(resp),
+        )
     return resp.parsed_output, Usage.from_response(resp)
 
 
-def research(client, prompt: str, max_uses: int = 5, max_tokens: int = 8192):
+def research(client, prompt: str, max_uses: int = 5, max_tokens: int = 16384):
     """Bounded ReAct-style loop over the server-side web search tool (spec section 3).
 
     max_uses is the iteration cap. Returns (joined text, deduplicated source urls, summed usage).
+
+    max_tokens has to cover thinking, the web_search_tool_result blocks, and a 400 word report together,
+    since thinking is on by default at high effort on this model and the cap spans all three. It stays
+    inside the range a non-streaming request can finish before the SDK's own timeout.
     """
     messages = [{"role": "user", "content": prompt}]
     total = Usage.zero()
@@ -90,6 +109,11 @@ def research(client, prompt: str, max_uses: int = 5, max_tokens: int = 8192):
             raise _with_usage(
                 LLMRefusal(f"model declined the research request: {getattr(resp, 'stop_details', None)}"), total
             )
+        if resp.stop_reason == "max_tokens":
+            # The cap covers thinking, the search results, and the report together, so hitting it leaves
+            # prose that stops mid-sentence or never starts. Returning it would let research_node shape a
+            # fragment into a brief that reads complete and carries real citations.
+            raise _with_usage(LLMTruncated(f"research hit the {max_tokens} token cap before finishing"), total)
 
         text = _text_of(resp)
         if text:

@@ -8,6 +8,7 @@ from app.pipeline.llm import LLMError
 from app.pipeline.nodes.ingest import (
     MAX_BODY_BYTES,
     MAX_REDIRECTS,
+    MIN_BODY_CHARS,
     BlockedURL,
     fetch_url,
     ingest_node,
@@ -17,6 +18,14 @@ from app.pipeline.state import JobState, ParsedJD, Question
 FIXTURES = Path(__file__).parent / "fixtures"
 
 PUBLIC_IP = "93.184.216.34"
+
+# A page of prose, like a real posting: short enough to read, long enough to clear MIN_BODY_CHARS,
+# which fetch_url uses to tell a posting from an unrendered shell.
+POSTING_HTML = (
+    "<html><body><h1>Engineer at Acme</h1><p>"
+    + "We are hiring a backend engineer to build and operate our services. " * 5
+    + "</p></body></html>"
+)
 
 
 def _state(**kw) -> JobState:
@@ -89,7 +98,7 @@ def test_ingest_fetches_a_url_before_parsing(monkeypatch):
     _resolves_to(monkeypatch, PUBLIC_IP)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, text="<html><body><h1>Engineer at Acme</h1></body></html>")
+        return httpx.Response(200, text=POSTING_HTML)
 
     http = httpx.Client(transport=httpx.MockTransport(handler))
     state = _state(source_kind="url", source_value="https://boards.example/jobs/1")
@@ -148,11 +157,15 @@ def test_fetch_url_strips_html_to_text(monkeypatch):
     _resolves_to(monkeypatch, PUBLIC_IP)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        html = "<html><head><style>p{color:red}</style></head><body><p>Hello</p><script>x=1</script></body></html>"
+        html = (
+            "<html><head><style>p{color:red}</style></head><body>"
+            + POSTING_HTML
+            + "<script>x=1</script></body></html>"
+        )
         return httpx.Response(200, text=html)
 
     text = fetch_url("https://example.com", client=httpx.Client(transport=httpx.MockTransport(handler)))
-    assert "Hello" in text
+    assert "Engineer at Acme" in text
     assert "color:red" not in text and "x=1" not in text
 
 
@@ -163,7 +176,7 @@ def test_fetch_url_follows_a_redirect_to_another_public_host(monkeypatch):
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/jobs/1":
             return httpx.Response(302, headers={"Location": "https://careers.example/postings/1"})
-        return httpx.Response(200, text="<p>Engineer at Acme</p>")
+        return httpx.Response(200, text=POSTING_HTML)
 
     text = fetch_url(
         "https://boards.example/jobs/1", client=httpx.Client(transport=httpx.MockTransport(handler))
@@ -286,6 +299,52 @@ def test_fetch_url_refuses_an_oversized_body_with_no_content_length(monkeypatch)
         fetch_url(
             "https://boards.example/jobs/1", client=httpx.Client(transport=httpx.MockTransport(handler))
         )
+
+
+def test_fetch_url_treats_a_js_shell_page_as_blocked(monkeypatch):
+    """A JS-rendered board fetches fine and strips to nothing, which is not a posting the model can read."""
+    _resolves_to(monkeypatch, PUBLIC_IP)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        html = '<html><body><div id="root"></div><script>window.__boot()</script></body></html>'
+        return httpx.Response(200, text=html)
+
+    with pytest.raises(BlockedURL):
+        fetch_url(
+            "https://boards.example/jobs/1", client=httpx.Client(transport=httpx.MockTransport(handler))
+        )
+
+
+def test_fetch_url_refuses_a_page_too_short_to_be_a_posting(monkeypatch):
+    """An interstitial is not empty, just far too thin, so the floor is a length and not a blank check."""
+    _resolves_to(monkeypatch, PUBLIC_IP)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<p>You need to enable JavaScript to run this app.</p>")
+
+    with pytest.raises(BlockedURL):
+        fetch_url(
+            "https://boards.example/jobs/1", client=httpx.Client(transport=httpx.MockTransport(handler))
+        )
+    assert MIN_BODY_CHARS > len("You need to enable JavaScript to run this app.")
+
+
+def test_ingest_falls_back_to_raw_text_when_the_page_has_no_readable_body(monkeypatch):
+    """An empty prompt would make the model invent a company, which save_checkpoint would then promote."""
+    parsed = ParsedJD(company="Acme", role="Engineer", requirements=[], questions=[])
+    stub = StubLLM(parsed)
+    monkeypatch.setattr("app.pipeline.nodes.ingest.extract", stub)
+    _resolves_to(monkeypatch, PUBLIC_IP)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text='<html><body><div id="root"></div><script>x=1</script></body></html>')
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    state = _state(source_kind="url", source_value="https://boards.example/acme/backend-engineer")
+    state, _ = ingest_node(state, llm_client=object(), http_client=http)
+
+    assert state.failed_node is None, "an unrendered page must not fail the run"
+    assert "https://boards.example/acme/backend-engineer" in stub.prompts[0], "the url slug is the fallback"
 
 
 def test_fetch_url_refuses_a_non_text_body(monkeypatch):

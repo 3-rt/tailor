@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import BaseModel
 
-from app.pipeline.llm import LLMRefusal, extract, research, usage_of
+from app.pipeline.llm import LLMRefusal, LLMTruncated, extract, research, usage_of
 
 
 class Person(BaseModel):
@@ -207,3 +207,56 @@ def test_a_refusal_carries_the_spend_of_the_refused_turn():
 
 def test_usage_of_is_zero_for_an_error_that_billed_nothing():
     assert usage_of(RuntimeError("boom")).input_tokens == 0
+
+
+def test_research_fails_when_the_report_is_truncated():
+    """max_tokens is a normal stop reason, but the prose it leaves is a fragment, not a finding."""
+    resp = SimpleNamespace(
+        stop_reason="max_tokens",
+        usage=_usage(),
+        content=[
+            SimpleNamespace(
+                type="web_search_tool_result",
+                content=[SimpleNamespace(type="web_search_result", url="https://a.example")],
+            ),
+            SimpleNamespace(type="text", text="Acme builds warehouse rob"),
+        ],
+    )
+    with pytest.raises(LLMTruncated):
+        research(FakeClient(resp), "research Acme")
+
+
+def test_a_truncated_research_turn_carries_the_spend_already_billed():
+    """The searches ran and the tokens were spent, so failing the call must not erase them."""
+    paused = SimpleNamespace(
+        stop_reason="pause_turn",
+        usage=_usage(server_tool_use=SimpleNamespace(web_search_requests=2)),
+        content=[SimpleNamespace(type="text", text="partial")],
+    )
+    truncated = SimpleNamespace(
+        stop_reason="max_tokens",
+        usage=_usage(server_tool_use=SimpleNamespace(web_search_requests=3)),
+        content=[SimpleNamespace(type="text", text="more")],
+    )
+    with pytest.raises(LLMTruncated) as caught:
+        research(FakeClient([paused, truncated]), "research Acme")
+
+    spent = usage_of(caught.value)
+    assert spent.input_tokens == 20, "both turns billed and must be accounted for"
+    assert spent.web_searches == 5
+
+
+def test_research_budgets_for_thinking_and_the_search_results():
+    """Thinking is on by default at high effort, and max_tokens caps it alongside the report."""
+    client = FakeClient(SimpleNamespace(stop_reason="end_turn", usage=_usage(), content=[]))
+    research(client, "research Acme")
+    assert client.calls[0]["max_tokens"] >= 16384
+    assert "thinking" not in client.calls[0], "thinking returns 400 on claude-opus-5"
+
+
+def test_extract_fails_when_the_structured_output_is_truncated():
+    """A truncated structured call parses to nothing, so it must not read as a successful extraction."""
+    client = FakeClient(SimpleNamespace(stop_reason="max_tokens", parsed_output=None, usage=_usage()))
+    with pytest.raises(LLMTruncated) as caught:
+        extract(client, "extract the person", Person)
+    assert usage_of(caught.value).input_tokens == 10

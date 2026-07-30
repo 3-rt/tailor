@@ -1,7 +1,8 @@
 import pytest
 import redis as redis_lib
+from sqlalchemy import select
 
-from app.models import Job
+from app.models import Event, Job
 from app.pipeline.state import JobState
 from app.queue import (
     BLOCK_SECONDS,
@@ -11,6 +12,7 @@ from app.queue import (
     enqueue,
     get_redis,
     process_one,
+    recover_orphans,
 )
 
 
@@ -96,6 +98,52 @@ def test_claim_allows_retrying_a_failed_job(session):
 
 def test_claim_returns_none_for_an_unknown_job(session):
     assert claim(session, "11111111-1111-1111-1111-111111111111") is None
+
+
+def test_the_shared_redis_client_is_built_once():
+    """The API resolves this per request, and from_url builds a fresh connection pool every call."""
+    assert get_redis() is get_redis()
+
+
+def test_recover_orphans_releases_jobs_a_dead_worker_left_in_flight(session):
+    """A SIGKILL skips process_one's handler, and claim() would reject those rows forever."""
+    running = _job(session, status="running")
+    researching = _job(session, status="researching")
+    session.commit()
+
+    assert recover_orphans(session) == 2
+
+    session.expire_all()
+    assert session.get(Job, running.id).status == "failed"
+    assert session.get(Job, researching.id).status == "failed"
+    assert claim(session, str(running.id)) is not None, "a recovered job must be retryable"
+
+
+def test_recover_orphans_leaves_jobs_that_were_not_running(session):
+    """Only in-flight statuses are leftovers; a saved or finished job is exactly where it belongs."""
+    saved = _job(session, status="saved")
+    researched = _job(session, status="researched")
+    failed = _job(session, status="failed")
+    session.commit()
+
+    assert recover_orphans(session) == 0
+
+    session.expire_all()
+    assert session.get(Job, saved.id).status == "saved"
+    assert session.get(Job, researched.id).status == "researched"
+    assert session.get(Job, failed.id).status == "failed"
+
+
+def test_recover_orphans_records_a_terminal_event(session):
+    """A stream still open on the stranded run has to see it end rather than wait for the timeout."""
+    job = _job(session, status="running")
+    session.commit()
+
+    recover_orphans(session)
+
+    session.expire_all()
+    events = session.scalars(select(Event).where(Event.job_id == job.id)).all()
+    assert [e.type for e in events] == ["run.failed"]
 
 
 def test_process_one_runs_the_pipeline_for_a_queued_job(session, monkeypatch):

@@ -30,6 +30,11 @@ MAX_REDIRECTS = 5
 # A posting is a page of prose. Anything past this is a scrape gone wrong, and the body ends up inside a
 # prompt, so the ceiling protects the worker's memory and the model's context window alike.
 MAX_BODY_BYTES = 2_000_000
+# A JS-rendered board is a div and a script tag, which strips to nothing, and an interstitial is barely
+# more. A real posting is a page of prose, so anything under this is a shell rather than a short posting.
+# The floor matters because an empty prompt makes the model invent a company and role that save_checkpoint
+# would then promote onto the job row; treating the page as blocked degrades to the source text instead.
+MIN_BODY_CHARS = 200
 # text/* plus the one xhtml flavour boards actually serve. A pdf or an image is not a readable posting.
 TEXTUAL_MEDIA_TYPES = ("application/xhtml+xml",)
 
@@ -138,7 +143,10 @@ def fetch_url(url: str, client: httpx.Client | None = None) -> str:
                 text = _read_capped(resp)
             body = _SCRIPT_STYLE.sub(" ", text)
             body = _TAGS.sub("\n", body)
-            return _BLANK_LINES.sub("\n\n", body).strip()
+            body = _BLANK_LINES.sub("\n\n", body).strip()
+            if len(body) < MIN_BODY_CHARS:
+                raise BlockedURL(f"refusing to use {url}: only {len(body)} characters of text, not a posting")
+            return body
         raise BlockedURL(f"more than {MAX_REDIRECTS} redirects starting from {url}")
     finally:
         if owned:
