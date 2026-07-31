@@ -71,13 +71,14 @@ Rules:
 # Every number in a bullet has to survive from the entry it cites, and matching bare digits is not
 # enough: an entry saying "500 requests" must not license a bullet saying "over 500 users". A claim is
 # therefore the number plus the qualifier in front of it ("over", "roughly", a trailing "+"), the
-# subject it counts, and the words modifying that subject, so a bullet may drop context its source
-# carried but never add context of its own. Thousands separators are normalised away, so a bullet
-# writing "1,128" still matches a source writing "1128".
+# subject it counts, the words modifying that subject, and the local owner before its relation. A
+# bullet may drop context its source carried but never add context of its own. Thousands separators
+# are normalised away, so a bullet writing "1,128" still matches a source writing "1128".
 _NUMBER = re.compile(
     r"(?:(?P<prefix>"
     r"at\s+least|at\s+most|more\s+than|less\s+than|up\s+to|"
-    r"roughly|approximately|approx\.?|about|around|nearly|almost|over|under|~"
+    r"roughly|approximately|approx\.?|about|around|nearly|almost|over|under|"
+    r"[~\u2248<>\u2264\u2265]"
     r")\s*)?"
     r"(?<![\w])(?P<number>\d[\d,]*(?:\.\d+)?)"
     r"(?P<suffix>[+%]|[kKmMbBxX])?(?![\w])",
@@ -88,13 +89,18 @@ _CONTEXT_STOPS = {
     "across",
     "after",
     "and",
+    "an",
     "as",
     "at",
+    "a",
     "before",
     "but",
     "by",
     "for",
     "from",
+    "had",
+    "has",
+    "have",
     "in",
     "into",
     "of",
@@ -103,6 +109,7 @@ _CONTEXT_STOPS = {
     "over",
     "per",
     "that",
+    "the",
     "through",
     "to",
     "under",
@@ -112,6 +119,8 @@ _CONTEXT_STOPS = {
     "while",
     "who",
     "with",
+    "was",
+    "were",
 }
 _APPROXIMATE = {
     "about",
@@ -120,12 +129,39 @@ _APPROXIMATE = {
     "around",
     "roughly",
     "~",
+    "\u2248",
 }
-_LOWER_INCLUSIVE = {"at least"}
-_LOWER_EXCLUSIVE = {"more than", "over"}
-_UPPER_INCLUSIVE = {"at most", "up to"}
-_UPPER_EXCLUSIVE = {"less than", "under"}
+_LOWER_INCLUSIVE = {"at least", "\u2265"}
+_LOWER_EXCLUSIVE = {"more than", "over", ">"}
+_UPPER_INCLUSIVE = {"at most", "up to", "\u2264"}
+_UPPER_EXCLUSIVE = {"less than", "under", "<"}
 _BELOW_APPROXIMATE = {"almost", "nearly"}
+_CLAIM_RELATIONS = {
+    "achieved",
+    "allowed",
+    "analyzed",
+    "built",
+    "correlated",
+    "covered",
+    "created",
+    "cut",
+    "delivered",
+    "deployed",
+    "flagged",
+    "generated",
+    "handled",
+    "maintained",
+    "managed",
+    "observed",
+    "processed",
+    "reached",
+    "reduced",
+    "served",
+    "shipped",
+    "supported",
+    "tagged",
+    "trained",
+}
 
 
 @dataclass(frozen=True)
@@ -134,6 +170,8 @@ class _NumericClaim:
     qualifier: str
     subject: str | None
     modifiers: frozenset[str]
+    relation: str | None
+    owners: frozenset[str]
 
 
 def _query(parsed: ParsedJD) -> str:
@@ -250,6 +288,43 @@ def _subject_before(text: str, start: int) -> str | None:
     return meaningful[-1] if meaningful else None
 
 
+def _claim_before(
+    text: str,
+    start: int,
+) -> tuple[str | None, frozenset[str]]:
+    head = text[:start]
+    boundary = max(
+        (head.rfind(character) for character in "\n.!?;:,"),
+        default=-1,
+    )
+    tokens = [
+        _normalize_context_token(match.group(0))
+        for match in _CONTEXT_TOKEN.finditer(head[boundary + 1 :])
+    ]
+    meaningful = [
+        token for token in tokens if token not in _CONTEXT_STOPS
+    ]
+    if not meaningful:
+        return None, frozenset()
+
+    relation = (
+        meaningful[-1]
+        if meaningful[-1] in _CLAIM_RELATIONS
+        else None
+    )
+    owner_tokens = meaningful[:-1] if relation else meaningful
+    previous_relation = max(
+        (
+            index
+            for index, token in enumerate(owner_tokens)
+            if token in _CLAIM_RELATIONS
+        ),
+        default=-1,
+    )
+    owners = owner_tokens[previous_relation + 1 :][-3:]
+    return relation, frozenset(owners)
+
+
 def _qualifier(match: re.Match[str]) -> str:
     prefix = (match.group("prefix") or "").casefold().rstrip(".")
     prefix = re.sub(r"\s+", " ", prefix)
@@ -285,12 +360,15 @@ def _numeric_claims(text: str) -> list[_NumericClaim]:
         subject, modifiers = _context_after(text, match.end())
         if subject is None:
             subject = _subject_before(text, match.start())
+        relation, owners = _claim_before(text, match.start())
         claims.append(
             _NumericClaim(
                 value=value,
                 qualifier=_qualifier(match),
                 subject=subject,
                 modifiers=modifiers,
+                relation=relation,
+                owners=owners,
             )
         )
     return claims
@@ -305,6 +383,7 @@ def _supports_numeric_claim(
         and source.qualifier == candidate.qualifier
         and source.subject == candidate.subject
         and candidate.modifiers <= source.modifiers
+        and candidate.owners <= source.owners
     )
 
 

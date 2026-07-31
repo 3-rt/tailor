@@ -8,7 +8,7 @@ from app.library.search import SearchResult
 from app.models import Job, LibraryEntry, ResumeVersion
 from app.pipeline.deps import NodeDeps
 from app.pipeline.events import Usage
-from app.pipeline.nodes.tailor import tailor_node
+from app.pipeline.nodes.tailor import _numeric_claims, tailor_node
 from app.pipeline.state import (
     BulletPlan,
     JobState,
@@ -24,7 +24,7 @@ LATTICE = """## Projects
 *Mar 2026 - Present*
 links: GitHub https://github.com/3-rt/lattice
 
-Built an agent orchestration platform with a Thompson Sampling router and 240+ automated tests across relay, adapters and dashboard.
+Built an agent orchestration platform with a Thompson Sampling router and 240+ automated tests across relay, adapters and dashboard. Reached approximately 0.72 test R2.
 """
 BMO = """## Experience
 ### Database Activity Monitoring Governance Analyst - BMO Financial Group (Toronto, ON)
@@ -514,6 +514,61 @@ def test_tailor_node_drops_a_source_number_reassigned_to_another_claim(
     assert state.failed_node == "tailor"
     assert "numeric claims" in state.error
     assert "12" in state.error
+
+
+def test_tailor_node_drops_a_number_moved_to_an_unrelated_owner(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](
+        _plan(
+            ids,
+            role_bullet="ALTER SYSTEM pipeline flagged 12 events",
+        )
+    )
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node == "tailor"
+    assert "numeric claims" in state.error
+    assert "12" in state.error
+
+
+@pytest.mark.parametrize(
+    ("text", "qualifier"),
+    [
+        ("Reached ≈0.72 test R2", "approximate"),
+        ("Processed >1 database", "lower-exclusive"),
+        ("Maintained ≥99.9% uptime", "lower-inclusive"),
+        ("Observed <5 failures", "upper-exclusive"),
+        ("Allowed ≤10 retries", "upper-inclusive"),
+    ],
+)
+def test_numeric_claims_preserve_symbolic_qualifiers(text, qualifier):
+    assert _numeric_claims(text)[0].qualifier == qualifier
+
+
+def test_tailor_node_drops_an_approximation_rendered_as_exact(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](
+        _plan(
+            ids,
+            project_bullet="Reached 0.72 test R2",
+        )
+    )
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node == "tailor"
+    assert "0.72" in state.error
 
 
 def test_tailor_node_drops_a_number_that_loses_its_qualifier(
