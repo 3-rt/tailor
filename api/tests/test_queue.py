@@ -304,3 +304,50 @@ def test_process_one_acknowledges_the_byte_identical_tagged_item(session, monkey
 
     assert process_one(session, redis, object(), FakeEmbedder()) is True
     assert redis.lists[queue_module.PROCESSING_KEY] == []
+
+
+def test_process_one_dispatches_a_memory_work_item(
+    session,
+    monkeypatch,
+):
+    seen = []
+
+    def fake_process_memory(
+        worker_session,
+        edit_id,
+        llm_client,
+        embedder,
+    ):
+        seen.append((worker_session, edit_id, llm_client, embedder))
+        return True
+
+    monkeypatch.setattr(
+        queue_module,
+        "process_memory",
+        fake_process_memory,
+    )
+    redis = FakeRedis()
+    llm_client = object()
+    embedder = FakeEmbedder()
+    queue_module.enqueue_raw(
+        redis,
+        work_payload("memory", "edit-1"),
+    )
+
+    assert process_one(
+        session,
+        redis,
+        llm_client,
+        embedder,
+    ) is True
+    assert seen == [(session, "edit-1", llm_client, embedder)]
+    assert redis.lists[queue_module.PROCESSING_KEY] == []
+
+
+def test_process_one_drops_an_item_nothing_can_route(session):
+    """An undecodable item would otherwise be recovered and retried forever."""
+    redis = FakeRedis()
+    queue_module.enqueue_raw(redis, '{"kind":"nonsense","id":"x"}')
+
+    assert process_one(session, redis, object(), FakeEmbedder()) is False
+    assert redis.lists[queue_module.PROCESSING_KEY] == []

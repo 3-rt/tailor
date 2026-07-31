@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.memory.worker import process_memory
 from app.models import Job
 from app.pipeline.deps import NodeDeps
 from app.pipeline.events import record_event
@@ -129,18 +130,14 @@ def recover_orphans(session: Session) -> int:
     return len(orphans)
 
 
-def process_one(session: Session, redis_client, llm_client, embedder) -> bool:
-    """Pop one job and run it. Returns False when the queue was empty."""
-    raw = dequeue(redis_client)
-    if raw is None:
-        return False
-
-    # Acknowledgement removes the byte-identical item from the processing list, so the raw string is
-    # what travels; only the decoded id addresses a row.
-    item = decode_work(raw)
-    job = claim(session, item.id)
+def _process_pipeline(
+    session: Session,
+    job_id: str,
+    llm_client,
+    embedder,
+) -> bool:
+    job = claim(session, job_id)
     if job is None:
-        acknowledge(redis_client, raw)
         return False
     session.commit()
 
@@ -160,7 +157,46 @@ def process_one(session: Session, redis_client, llm_client, embedder) -> bool:
         if stuck is not None:
             stuck.run_status = "failed"
             session.commit()
-        acknowledge(redis_client, raw)
         raise
-    acknowledge(redis_client, raw)
     return True
+
+
+def process_one(
+    session: Session,
+    redis_client,
+    llm_client,
+    embedder,
+) -> bool:
+    """Pop one work item and run it. Returns False when the queue was empty.
+
+    Acknowledgement removes the byte-identical item from the processing list, so the raw string is
+    what travels; only the decoded id addresses a row. One shared `finally` owns the acknowledgement
+    so neither branch can drop or repeat it.
+    """
+    raw = dequeue(redis_client)
+    if raw is None:
+        return False
+    try:
+        item = decode_work(raw)
+    except ValueError:
+        # An item nothing can route would otherwise be recovered and retried forever.
+        acknowledge(redis_client, raw)
+        return False
+
+    try:
+        if item.kind == "memory":
+            process_memory(
+                session,
+                item.id,
+                llm_client,
+                embedder,
+            )
+            return True
+        return _process_pipeline(
+            session,
+            item.id,
+            llm_client,
+            embedder,
+        )
+    finally:
+        acknowledge(redis_client, item.raw)

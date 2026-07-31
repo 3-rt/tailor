@@ -23,14 +23,14 @@ def main() -> None:
 
     recovered_pending = recover_pending(redis_client)
     if recovered_pending:
-        log.warning("requeued %s job(s) left in processing by a previous worker", recovered_pending)
+        log.warning("requeued %s work item(s) left in processing by a previous worker", recovered_pending)
 
     # Nothing can legitimately be mid-run before the poll loop starts, so anything in flight now was
     # stranded by a previous process that died without releasing it.
     with SessionLocal() as session:
         recovered = recover_orphans(session)
     if recovered:
-        log.warning("released %s job(s) left in flight by a previous worker", recovered)
+        log.warning("released %s run(s) left in flight by a previous worker", recovered)
 
     log.info("worker ready, polling %s", QUEUE_KEY)
 

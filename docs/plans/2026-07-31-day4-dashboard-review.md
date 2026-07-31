@@ -2193,7 +2193,7 @@ git commit -m "feat: add board transitions and stage reruns"
 - Consumes: tagged `WorkItem`, existing `extract()`, `Usage`, `Embedder`, `Edit -> Draft -> Job`, and append-only events.
 - Produces: `edit_distance(before: str, after: str) -> int`, `MemoryDecision`, `extract_memory(llm, *, before, after, question, company, role)`, `process_memory(session, edit_id, llm, embedder) -> bool`, and queue dispatch for both `pipeline` and `memory`.
 
-- [ ] **Step 1: Write failing distance and extraction tests**
+- [x] **Step 1: Write failing distance and extraction tests**
 
 Create `api/tests/test_memory.py`:
 
@@ -2409,7 +2409,7 @@ def test_process_one_dispatches_a_memory_work_item(
     assert redis.lists[queue_module.PROCESSING_KEY] == []
 ```
 
-- [ ] **Step 2: Run the memory tests to verify they fail**
+- [x] **Step 2: Run the memory tests to verify they fail**
 
 Run:
 
@@ -2419,7 +2419,7 @@ cd api && uv run pytest tests/test_memory.py -q
 
 Expected: imports from `app.memory` fail.
 
-- [ ] **Step 3: Implement exact character edit distance**
+- [x] **Step 3: Implement exact character edit distance**
 
 Create empty `api/app/memory/__init__.py`. Create `api/app/memory/distance.py`:
 
@@ -2445,7 +2445,7 @@ def edit_distance(before: str, after: str) -> int:
     return previous[-1]
 ```
 
-- [ ] **Step 4: Implement the typed extraction decision**
+- [x] **Step 4: Implement the typed extraction decision**
 
 Create `api/app/memory/extract.py`:
 
@@ -2538,7 +2538,7 @@ def extract_memory(
 
 The Unicode escape in the validator detects disallowed model output without placing that character in the repository.
 
-- [ ] **Step 5: Implement idempotent memory work**
+- [x] **Step 5: Implement idempotent memory work**
 
 Create `api/app/memory/worker.py`:
 
@@ -2656,7 +2656,7 @@ def process_memory(
         return True
 ```
 
-- [ ] **Step 6: Dispatch both work kinds**
+- [x] **Step 6: Dispatch both work kinds**
 
 In `api/app/queue.py`, import `process_memory`. Split the current pipeline body into `_process_pipeline`, preserving its claim, dependency construction, exception fallback, and acknowledgement behavior. Replace `process_one` with:
 
@@ -2699,7 +2699,7 @@ def process_one(
 
 Update the worker ready log in `api/app/worker.py` from "job(s)" to "work item(s)" where appropriate. Do not add a second worker, queue, scheduler, or polling loop.
 
-- [ ] **Step 7: Run memory and queue tests**
+- [x] **Step 7: Run memory and queue tests**
 
 Run:
 
@@ -2709,7 +2709,7 @@ cd api && uv run pytest tests/test_memory.py tests/test_queue.py -q
 
 Expected: all focused tests pass, including one pipeline work item and one memory work item through `process_one`.
 
-- [ ] **Step 8: Run the task boundary checks**
+- [x] **Step 8: Run the task boundary checks**
 
 Run:
 
@@ -2720,7 +2720,7 @@ cd ../web && npm run lint && npx tsc --noEmit
 
 Expected: all commands pass.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add api/app/memory api/app/queue.py api/app/worker.py api/tests/test_memory.py api/tests/test_queue.py docs/plans/2026-07-31-day4-dashboard-review.md
