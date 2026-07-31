@@ -19,7 +19,7 @@ def _log_tail(log: Path) -> str:
     return log.read_text(errors="replace")[-LOG_TAIL_CHARS:]
 
 
-def compile_pdf(tex: str, out_dir: Path, name: str = "resume") -> Path:
+def _compile_pdf(tex: str, out_dir: Path, name: str) -> Path:
     """Compile `tex` and return the path of the PDF written into `out_dir`.
 
     The build runs in a temporary directory and only the PDF is copied out, so the .aux, .log and
@@ -66,3 +66,16 @@ def compile_pdf(tex: str, out_dir: Path, name: str = "resume") -> Path:
         destination = out_dir / f"{name}.pdf"
         shutil.copyfile(built, destination)
         return destination
+
+
+def compile_pdf(
+    tex: str,
+    out_dir: Path,
+    name: str = "resume",
+) -> Path:
+    try:
+        return _compile_pdf(tex, out_dir, name)
+    except CompileError:
+        raise
+    except OSError as exc:
+        raise CompileError(f"pdflatex operation failed: {exc}") from exc

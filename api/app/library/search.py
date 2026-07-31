@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -15,7 +15,8 @@ SQL = """
 WITH vec AS (
     SELECT id, row_number() OVER (ORDER BY embedding <=> CAST(:qvec AS vector)) AS r
     FROM library_entries
-    WHERE NOT CAST(:verified_only AS boolean) OR verified
+    WHERE (NOT CAST(:verified_only AS boolean) OR verified)
+      AND (CAST(:category AS text) IS NULL OR category = CAST(:category AS text))
     ORDER BY embedding <=> CAST(:qvec AS vector)
     LIMIT :cand
 ),
@@ -24,10 +25,12 @@ fts AS (
     FROM library_entries
     WHERE tsv @@ plainto_tsquery('english', :q)
       AND (NOT CAST(:verified_only AS boolean) OR verified)
+      AND (CAST(:category AS text) IS NULL OR category = CAST(:category AS text))
     ORDER BY r
     LIMIT :cand
 )
 SELECT e.id, e.source_ref, e.title, e.content, e.source, e.verified,
+       e.category, e.details,
        COALESCE(1.0 / (:rrf + vec.r), 0) + COALESCE(1.0 / (:rrf + fts.r), 0) AS score
 FROM library_entries e
 LEFT JOIN vec ON vec.id = e.id
@@ -47,6 +50,16 @@ class SearchResult:
     source: str
     verified: bool
     score: float
+    category: str | None = None
+    details: dict[str, object] = field(default_factory=dict)
+
+
+def format_search_results(results: list[SearchResult]) -> str:
+    return "\n\n".join(
+        f"[{result.entry_id}] {result.title} ({result.source_ref})\n"
+        f"{result.content}"
+        for result in results
+    )
 
 
 def search_library(
@@ -56,6 +69,7 @@ def search_library(
     *,
     k: int = 8,
     verified_only: bool,
+    category: str | None = None,
 ) -> list[SearchResult]:
     """Hybrid RRF search over the library.
 
@@ -73,9 +87,20 @@ def search_library(
             "rrf": RRF_K,
             "k": k,
             "verified_only": verified_only,
+            "category": category,
         },
     ).all()
     return [
-        SearchResult(str(r.id), r.source_ref, r.title, r.content, r.source, r.verified, float(r.score))
-        for r in rows
+        SearchResult(
+            entry_id=str(row.id),
+            source_ref=row.source_ref,
+            title=row.title,
+            content=row.content,
+            source=row.source,
+            verified=row.verified,
+            score=float(row.score),
+            category=row.category,
+            details=row.details or {},
+        )
+        for row in rows
     ]

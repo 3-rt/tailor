@@ -19,14 +19,23 @@ from app.pipeline.state import (
 )
 from app.tailor.compile import CompileError
 
-LATTICE = (
-    "## Projects\n### Lattice\nBuilt an agent orchestration platform with a Thompson Sampling router "
-    "and 240+ automated tests across relay, adapters and dashboard."
-)
-BMO = (
-    "## Experience\n### Cybersecurity Engineer\nBuilt 3 automated detection pipelines over database "
-    "query logs and tagged roughly 800 databases with a config-as-code playbook."
-)
+LATTICE = """## Projects
+### Lattice - *TypeScript, Node.js*
+*Mar 2026 - Present*
+links: GitHub https://github.com/3-rt/lattice
+
+Built an agent orchestration platform with a Thompson Sampling router and 240+ automated tests across relay, adapters and dashboard.
+"""
+BMO = """## Experience
+### Cybersecurity Engineer - BMO Financial Group (Toronto, ON)
+*May 2026 - Present*
+
+Built 3 automated detection pipelines over database query logs and tagged roughly 800 databases with a config-as-code playbook.
+"""
+SKILLS = """## Skills
+- **Languages:** TypeScript, Python, C\\#
+- **Backend:** FastAPI, Docker
+"""
 DRAFT_REPO = "## Overview\nAn unverified repository note about orchestration that must never be cited."
 
 
@@ -41,6 +50,7 @@ def _seed(session) -> dict[str, str]:
                 BMO,
                 "master.md#experience-cybersecurity-engineer",
             ),
+            Chunk("Skills", SKILLS, "master.md#skills"),
         ],
         source="master_md",
         verified=True,
@@ -228,6 +238,7 @@ def test_tailor_node_supplements_a_project_only_result_set_with_experience(
         source="master_md",
         verified=True,
         score=1.0,
+        category="projects",
     )
     experience = SearchResult(
         entry_id=ids["master.md#experience-cybersecurity-engineer"],
@@ -237,12 +248,21 @@ def test_tailor_node_supplements_a_project_only_result_set_with_experience(
         source="master_md",
         verified=True,
         score=1.0,
+        category="experience",
     )
     calls = []
 
-    def category_gap(session, embedder, query, *, k, verified_only):
-        calls.append(query)
-        return [project] if len(calls) == 1 else [experience]
+    def category_gap(
+        session,
+        embedder,
+        query,
+        *,
+        k,
+        verified_only,
+        category=None,
+    ):
+        calls.append((query, category, k))
+        return [project] if category is None else [experience]
 
     monkeypatch.setattr(
         "app.pipeline.nodes.tailor.search_library",
@@ -254,7 +274,62 @@ def test_tailor_node_supplements_a_project_only_result_set_with_experience(
 
     assert state.failed_node is None
     assert len(calls) == 2
+    assert calls[1][1:] == ("experience", 3)
     assert ids["master.md#experience-cybersecurity-engineer"] in patched["prompt"]
+
+
+def test_tailor_node_derives_all_rendered_metadata_from_retrieved_entries(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    drafted = _plan(ids).model_copy(
+        update={
+            "roles": [
+                PlannedRole(
+                    title="Chief Astronaut",
+                    org="Invented Bank",
+                    location="Moon Base",
+                    dates="2099",
+                    bullets=_plan(ids).roles[0].bullets,
+                )
+            ],
+            "projects": [
+                PlannedProject(
+                    name="Imaginary Product",
+                    stack="Rust, Elixir",
+                    dates="2099",
+                    link="https://example.com/fake",
+                    bullets=_plan(ids).projects[0].bullets,
+                )
+            ],
+            "skills": [
+                "Languages: Rust, Elixir",
+                "Fabricated: Telepathy",
+            ],
+        }
+    )
+    patched["set_plan"](drafted)
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node is None
+    assert state.plan.roles[0].model_dump(exclude={"bullets"}) == {
+        "title": "Cybersecurity Engineer",
+        "org": "BMO Financial Group",
+        "location": "Toronto, ON",
+        "dates": "May 2026 - Present",
+    }
+    assert state.plan.projects[0].model_dump(exclude={"bullets"}) == {
+        "name": "Lattice",
+        "stack": "TypeScript, Node.js",
+        "dates": "Mar 2026 - Present",
+        "link": "https://github.com/3-rt/lattice",
+    }
+    assert state.plan.skills == ["Languages: TypeScript, Python, C#"]
+    assert any("Fabricated" in reason for reason in state.plan.dropped)
 
 
 def test_tailor_node_never_offers_an_unverified_entry(

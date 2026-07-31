@@ -4,7 +4,7 @@ import pytest
 
 from app.tailor.compile import CompileError, compile_pdf
 
-pytestmark = pytest.mark.skipif(
+requires_pdflatex = pytest.mark.skipif(
     shutil.which("pdflatex") is None,
     reason="pdflatex is not installed here",
 )
@@ -17,6 +17,7 @@ Hello from a compiled resume.
 """
 
 
+@requires_pdflatex
 def test_compile_writes_a_pdf(tmp_path):
     out = compile_pdf(MINIMAL, tmp_path)
     assert out.exists()
@@ -24,12 +25,14 @@ def test_compile_writes_a_pdf(tmp_path):
     assert out.parent == tmp_path
 
 
+@requires_pdflatex
 def test_compile_creates_the_output_directory(tmp_path):
     target = tmp_path / "job-1"
     out = compile_pdf(MINIMAL, target)
     assert out.parent == target
 
 
+@requires_pdflatex
 def test_compile_raises_with_the_log_tail_on_a_broken_document(tmp_path):
     with pytest.raises(CompileError) as excinfo:
         compile_pdf(
@@ -39,11 +42,13 @@ def test_compile_raises_with_the_log_tail_on_a_broken_document(tmp_path):
     assert "Undefined control sequence" in str(excinfo.value)
 
 
+@requires_pdflatex
 def test_compile_leaves_no_intermediates_next_to_the_pdf(tmp_path):
     compile_pdf(MINIMAL, tmp_path)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["resume.pdf"]
 
 
+@requires_pdflatex
 def test_compile_renders_the_real_template(tmp_path):
     """The vendored template uses pdfTeX primitives, so this is the check that the toolchain fits."""
     from app.pipeline.state import (
@@ -88,3 +93,16 @@ def test_compile_renders_the_real_template(tmp_path):
     )
     out = compile_pdf(render_resume(plan), tmp_path)
     assert out.stat().st_size > 10_000
+
+
+def test_compile_normalises_operational_failures(tmp_path, monkeypatch):
+    def denied():
+        raise PermissionError("temporary directory denied")
+
+    monkeypatch.setattr(
+        "app.tailor.compile.tempfile.TemporaryDirectory",
+        denied,
+    )
+
+    with pytest.raises(CompileError, match="temporary directory denied"):
+        compile_pdf(MINIMAL, tmp_path)

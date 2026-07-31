@@ -130,12 +130,12 @@ def test_pasted_job_runs_through_worker_and_replays_progress(
                             location="Toronto, ON",
                             dates="2026",
                             bullets=[
-                                PlannedBullet(
-                                    text="Shipped a relay server",
-                                    entry_id=entry_ids[
-                                        "master.md#projects-lattice"
-                                    ],
-                                )
+                                    PlannedBullet(
+                                        text="Shipped a relay server",
+                                        entry_id=entry_ids[
+                                            "master.md#experience-engineer"
+                                        ],
+                                    )
                             ],
                         )
                     ],
@@ -195,13 +195,24 @@ def test_pasted_job_runs_through_worker_and_replays_progress(
         session,
         FakeEmbedder(),
         [
-            Chunk(
-                "Lattice",
-                "## Projects\n### Lattice\nBuilt a relay server routing tasks across agents "
-                "with a learned router.",
-                "master.md#projects-lattice",
-            )
-        ],
+                Chunk(
+                    "Lattice",
+                    "## Projects\n### Lattice - *TypeScript*\n*2026*\n"
+                    "Built a router for agent workflows.",
+                    "master.md#projects-lattice",
+                ),
+                Chunk(
+                    "Engineer",
+                    "## Experience\n### Engineer - Acme (Toronto, ON)\n*2026*\n"
+                    "Shipped a relay server routing tasks across agents.",
+                    "master.md#experience-engineer",
+                ),
+                Chunk(
+                    "Skills",
+                    "## Skills\n- **Languages:** Python, TypeScript\n",
+                    "master.md#skills",
+                ),
+            ],
         source="master_md",
         verified=True,
         ref_prefix="master.md#",

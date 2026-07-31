@@ -265,6 +265,64 @@ def test_an_over_length_answer_is_retried_once_and_accepted_when_it_fits(
     assert usage.input_tokens == 20, "the retry's spend is counted too"
 
 
+def test_tightening_retry_includes_the_previous_answer_and_citations(
+    session,
+    tmp_path,
+    answers,
+):
+    ids = _seed(session)
+    job = _job(session)
+    previous = DraftedAnswer(
+        answer="I built Lattice. " + " ".join(["word"] * 20),
+        citations=[
+            Citation(
+                claim="built Lattice",
+                entry_id=ids["master.md#projects-lattice"],
+            )
+        ],
+    )
+    answers["queue"] = [
+        previous,
+        DraftedAnswer(answer="I built Lattice."),
+    ]
+
+    draft_node(
+        _state(job, [Question(text="Why us?", word_limit=10)]),
+        _deps(session, tmp_path),
+    )
+
+    assert previous.answer in answers["prompts"][1]
+    assert ids["master.md#projects-lattice"] in answers["prompts"][1]
+
+
+def test_retry_failure_reports_usage_from_the_successful_first_draft(
+    session,
+    tmp_path,
+    monkeypatch,
+):
+    _seed(session)
+    job = _job(session)
+    calls = 0
+
+    def retry_fails(client, prompt, schema, **kw):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return DraftedAnswer(answer=" ".join(["word"] * 40)), _usage()
+        raise RuntimeError("retry failed")
+
+    monkeypatch.setattr("app.pipeline.nodes.draft.extract", retry_fails)
+
+    state, usage = draft_node(
+        _state(job, [Question(text="Why us?", word_limit=10)]),
+        _deps(session, tmp_path),
+    )
+
+    assert state.failed_node == "draft"
+    assert usage.input_tokens == 10
+    assert session.scalars(select(Draft)).all() == []
+
+
 def test_a_still_over_length_answer_keeps_the_shorter_draft_and_is_flagged(
     session,
     tmp_path,

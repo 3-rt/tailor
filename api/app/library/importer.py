@@ -35,12 +35,20 @@ def sync_chunks(
                     source_ref=chunk.source_ref,
                     title=chunk.title,
                     content=chunk.content,
+                    category=chunk.category,
+                    details=chunk.details,
                     verified=verified,
                     embedding=emb,
                 )
                 .on_conflict_do_update(
                     index_elements=["source_ref"],
-                    set_={"title": chunk.title, "content": chunk.content, "embedding": emb},
+                    set_={
+                        "title": chunk.title,
+                        "content": chunk.content,
+                        "category": chunk.category,
+                        "details": chunk.details,
+                        "embedding": emb,
+                    },
                 )
             )
             session.execute(stmt)

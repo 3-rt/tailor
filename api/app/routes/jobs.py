@@ -65,6 +65,20 @@ def _event_dict(event: Event) -> dict:
     }
 
 
+def _latest_resume(
+    session: Session,
+    job_id: uuid.UUID,
+) -> ResumeVersion | None:
+    return session.scalars(
+        select(ResumeVersion)
+        .where(ResumeVersion.job_id == job_id)
+        .order_by(
+            ResumeVersion.created_at.desc(),
+            ResumeVersion.id.desc(),
+        )
+    ).first()
+
+
 @router.post("", status_code=201)
 def create_job(body: CreateJob, session: Session = Depends(get_session)) -> dict:
     existing = session.scalars(
@@ -98,14 +112,7 @@ def get_artifacts(
     session: Session = Depends(get_session),
 ) -> dict:
     """The reviewable output of a run: the latest resume plus every drafted answer."""
-    resume = session.scalars(
-        select(ResumeVersion)
-        .where(ResumeVersion.job_id == job_id)
-        .order_by(
-            ResumeVersion.created_at.desc(),
-            ResumeVersion.id.desc(),
-        )
-    ).first()
+    resume = _latest_resume(session, job_id)
     drafts = session.scalars(
         select(Draft)
         .where(Draft.job_id == job_id)
@@ -143,14 +150,7 @@ def get_resume_pdf(
     session: Session = Depends(get_session),
 ) -> FileResponse:
     """Serve the compiled resume. 404 covers both "never compiled" and "compile failed"."""
-    resume = session.scalars(
-        select(ResumeVersion)
-        .where(ResumeVersion.job_id == job_id)
-        .order_by(
-            ResumeVersion.created_at.desc(),
-            ResumeVersion.id.desc(),
-        )
-    ).first()
+    resume = _latest_resume(session, job_id)
     if resume is None or resume.pdf_path is None:
         raise HTTPException(
             status_code=404,

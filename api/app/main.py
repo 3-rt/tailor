@@ -27,6 +27,7 @@ def library_search(
             "title": r.title,
             "snippet": r.content[:300],
             "source": r.source,
+            "category": r.category,
             "verified": r.verified,
             "score": r.score,
         }

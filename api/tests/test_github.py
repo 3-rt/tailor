@@ -70,6 +70,9 @@ def test_verified_flag_survives_reimport(session):
 NOISY_README = """## Architecture
 Workers pull jobs from a durable queue and persist run state to Postgres on every node boundary.
 
+### Configuration-driven routing
+Routing policy is configured independently for every agent pool and selected at runtime.
+
 ## Prerequisites
 You need Node 22 and a running Postgres instance before any of the following will work at all.
 
@@ -98,10 +101,20 @@ def noisy_client() -> httpx.Client:
 def test_setup_sections_are_not_imported(session):
     import_github(session, FakeEmbedder(), "o/r", client=noisy_client())
     titles = {r.title for r in session.execute(select(LibraryEntry)).scalars().all()}
-    assert titles == {"Architecture", "Tech Stack"}
+    assert titles == {
+        "Architecture",
+        "Configuration-driven routing",
+        "Tech Stack",
+    }
 
 
 def test_filter_reaches_subsections_of_a_skipped_section(session):
     import_github(session, FakeEmbedder(), "o/r", client=noisy_client())
     refs = [r.source_ref for r in session.execute(select(LibraryEntry)).scalars().all()]
     assert not any("get-the-device-token" in ref for ref in refs)
+
+
+def test_substantive_heading_containing_a_noise_word_is_retained(session):
+    import_github(session, FakeEmbedder(), "o/r", client=noisy_client())
+    titles = {r.title for r in session.execute(select(LibraryEntry)).scalars().all()}
+    assert "Configuration-driven routing" in titles

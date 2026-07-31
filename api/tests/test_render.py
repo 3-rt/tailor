@@ -50,6 +50,12 @@ def test_escape_does_not_double_escape_a_backslash():
     assert latex_escape("a\\b") == r"a\textbackslash{}b"
 
 
+def test_escape_normalises_characters_pdftex_cannot_render():
+    escaped = latex_escape("Café \U0001f680 \u2192 20\u00d7 faster")
+    assert escaped == "Cafe ? -> 20x faster"
+    assert escaped.isascii()
+
+
 def test_percent_in_a_bullet_cannot_comment_out_the_rest_of_the_line():
     plan = _plan(
         roles=[

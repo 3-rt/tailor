@@ -65,6 +65,7 @@ def test_subheadings_become_separate_chunks():
     chunks = chunk_markdown(NESTED, source_prefix="master.md")
     assert [c.title for c in chunks] == ["Lattice", "SolPredict"]
     assert [c.source_ref for c in chunks] == ["master.md#projects-lattice", "master.md#projects-solpredict"]
+    assert all(c.category == "projects" for c in chunks)
 
 
 def test_subheading_chunk_carries_parent_and_own_body():
@@ -94,6 +95,15 @@ def test_short_bullet_section_stays_whole():
     chunks = chunk_markdown(doc, source_prefix="master.md")
     assert [c.title for c in chunks] == ["Skills"]
     assert "Group 4" in chunks[0].content
+    assert chunks[0].category == "skills"
+
+
+def test_skill_details_remove_markdown_escapes():
+    doc = "## Skills\n- **Languages:** TypeScript, Python, C\\#\n"
+    chunk = chunk_markdown(doc, source_prefix="master.md")[0]
+    assert chunk.details["skills"] == [
+        "Languages: TypeScript, Python, C#"
+    ]
 
 
 def test_slug_drops_heading_detail_tail():
@@ -103,3 +113,44 @@ def test_slug_drops_heading_detail_tail():
     chunk = chunk_markdown(doc, source_prefix="master.md")[0]
     assert chunk.title == "Hermes"
     assert chunk.source_ref == "master.md#projects-hermes"
+
+
+def test_project_details_are_separate_from_model_authored_output():
+    chunk = chunk_markdown(NESTED, source_prefix="master.md")[0]
+    assert chunk.details == {
+        "name": "Lattice",
+        "stack": "TypeScript, Node.js, Express",
+        "dates": "Mar 2026 - Present",
+    }
+
+
+def test_role_details_are_extracted_from_the_source_heading():
+    doc = """## Professional Experience
+
+### Cybersecurity Engineer - BMO Financial Group (Toronto, ON)
+*May 2026 - Present*
+
+- Built 3 detection pipelines over database query logs.
+"""
+    chunk = chunk_markdown(doc, source_prefix="master.md")[0]
+    assert chunk.category == "experience"
+    assert chunk.details == {
+        "title": "Cybersecurity Engineer",
+        "org": "BMO Financial Group",
+        "location": "Toronto, ON",
+        "dates": "May 2026 - Present",
+        "title_aliases": ["Cybersecurity Engineer"],
+    }
+
+
+def test_category_does_not_depend_on_the_source_ref_slug():
+    doc = """## Showcase
+
+### Lattice - *TypeScript, React*
+*Mar 2026 - Present*
+
+- Built an agent orchestration platform with a learned router.
+"""
+    chunk = chunk_markdown(doc, source_prefix="master.md")[0]
+    assert chunk.source_ref == "master.md#showcase-lattice"
+    assert chunk.category == "projects"

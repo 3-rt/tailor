@@ -1,10 +1,14 @@
 import uuid
 
-from app.library.search import SearchResult, search_library
+from app.library.search import (
+    SearchResult,
+    format_search_results,
+    search_library,
+)
 from app.models import Draft
 from app.pipeline.deps import NodeDeps
 from app.pipeline.events import Usage
-from app.pipeline.llm import extract, usage_of
+from app.pipeline.llm import add_usage, extract, usage_of
 from app.pipeline.state import Answer, DraftedAnswer, JobState, Question
 
 RETRIEVAL_K = 8
@@ -37,14 +41,10 @@ Rules:
 RETRY_SUFFIX = """
 
 Your previous answer was {actual} {unit}, over the stated limit of {limit}. Rewrite it to fit.
+Previous drafted answer and citations:
+{previous}
+
 Keep the claims that were cited, drop the least important material, and do not add new claims."""
-
-
-def _corpus(results: list[SearchResult]) -> str:
-    return "\n\n".join(
-        f"[{r.entry_id}] {r.title} ({r.source_ref})\n{r.content}"
-        for r in results
-    )
 
 
 def _limit(question: Question) -> tuple[int, str] | None:
@@ -102,7 +102,7 @@ def _draft_one(
         limit_rule=f"\n- The answer must be at most {limit[0]} {limit[1]}."
         if limit
         else "",
-        entries=_corpus(results),
+        entries=format_search_results(results),
     )
 
     drafted, usage = extract(
@@ -120,18 +120,23 @@ def _draft_one(
             # One tightening pass, never a loop: a model that cannot hit the limit twice will not hit
             # it on the fifth try either, and the reviewer would rather see a flagged answer than pay
             # for four more calls.
-            retried, retry_usage = extract(
-                deps.llm,
-                prompt
-                + RETRY_SUFFIX.format(
-                    actual=actual,
-                    unit=unit,
-                    limit=cap,
-                ),
-                DraftedAnswer,
-                max_tokens=MAX_TOKENS,
-                effort="high",
-            )
+            try:
+                retried, retry_usage = extract(
+                    deps.llm,
+                    prompt
+                    + RETRY_SUFFIX.format(
+                        actual=actual,
+                        unit=unit,
+                        limit=cap,
+                        previous=drafted.model_dump_json(),
+                    ),
+                    DraftedAnswer,
+                    max_tokens=MAX_TOKENS,
+                    effort="high",
+                )
+            except Exception as exc:
+                add_usage(exc, usage)
+                raise
             usage = usage + retry_usage
             if _measure(retried.answer, unit) < actual:
                 drafted, actual = retried, _measure(retried.answer, unit)

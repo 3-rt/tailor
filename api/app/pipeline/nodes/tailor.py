@@ -3,26 +3,37 @@ import uuid
 
 from sqlalchemy.orm import Session
 
+from app.library.chunker import infer_category, infer_details
 from app.library.embedder import Embedder
-from app.library.search import SearchResult, search_library
+from app.library.search import (
+    SearchResult,
+    format_search_results,
+    search_library,
+)
 from app.models import ResumeVersion
 from app.pipeline.deps import NodeDeps
 from app.pipeline.events import Usage
 from app.pipeline.llm import extract, usage_of
-from app.pipeline.state import BulletPlan, JobState, ParsedJD, PlannedBullet
+from app.pipeline.state import (
+    BulletPlan,
+    JobState,
+    ParsedJD,
+    PlannedBullet,
+    PlannedProject,
+    PlannedRole,
+)
 from app.tailor.compile import CompileError, compile_pdf
 from app.tailor.render import render_resume
 
 RETRIEVAL_K = 12
 MAX_REQUIREMENTS_IN_QUERY = 12
-CATEGORY_SCAN_K = 20
 CATEGORY_ADD_K = 3
 
 # The template requires at least one Experience and one Projects entry. Generic relevance retrieval
 # can legitimately return only one category, so missing categories get a focused verified-only scan.
 CATEGORY_QUERIES = (
-    ("master.md#experience-", "professional work experience employment"),
-    ("master.md#projects-", "software engineering projects"),
+    ("experience", "professional work experience employment"),
+    ("projects", "software engineering projects"),
 )
 
 TAILOR_PROMPT = """Select and reword resume content for one specific job application.
@@ -65,11 +76,13 @@ def _query(parsed: ParsedJD) -> str:
     return " ".join([parsed.role, *parsed.requirements[:MAX_REQUIREMENTS_IN_QUERY]])
 
 
-def _corpus(results: list[SearchResult]) -> str:
-    return "\n\n".join(
-        f"[{r.entry_id}] {r.title} ({r.source_ref})\n{r.content}"
-        for r in results
-    )
+def _result_category(result: SearchResult) -> str | None:
+    return result.category or infer_category(result.content)
+
+
+def _result_details(result: SearchResult) -> dict[str, object]:
+    inferred = infer_details(result.content, _result_category(result))
+    return result.details if result.details == inferred else inferred
 
 
 def _retrieve(
@@ -85,27 +98,21 @@ def _retrieve(
         verified_only=True,
     )
     seen = {result.entry_id for result in results}
-    for source_prefix, query_suffix in CATEGORY_QUERIES:
-        if any(result.source_ref.startswith(source_prefix) for result in results):
+    for category, query_suffix in CATEGORY_QUERIES:
+        if any(_result_category(result) == category for result in results):
             continue
         candidates = search_library(
             session,
             embedder,
             f"{parsed.role} {query_suffix}",
-            k=CATEGORY_SCAN_K,
+            k=CATEGORY_ADD_K,
             verified_only=True,
+            category=category,
         )
-        additions = 0
         for candidate in candidates:
-            if (
-                candidate.source_ref.startswith(source_prefix)
-                and candidate.entry_id not in seen
-            ):
+            if candidate.entry_id not in seen:
                 results.append(candidate)
                 seen.add(candidate.entry_id)
-                additions += 1
-                if additions == CATEGORY_ADD_K:
-                    break
     return results
 
 
@@ -125,32 +132,130 @@ def _validate(plan: BulletPlan, results: list[SearchResult]) -> BulletPlan:
     by_id = {r.entry_id: r for r in results}
     dropped: list[str] = []
 
-    def keep(bullet: PlannedBullet) -> bool:
+    def source_for(
+        bullet: PlannedBullet,
+        category: str,
+        required_details: set[str],
+    ) -> SearchResult | None:
         entry = by_id.get(bullet.entry_id)
         if entry is None:
             dropped.append(f"unknown entry {bullet.entry_id}: {bullet.text}")
-            return False
+            return None
+        if _result_category(entry) != category:
+            dropped.append(
+                f"{entry.source_ref} is not {category}: {bullet.text}"
+            )
+            return None
+        details = _result_details(entry)
+        missing = required_details - details.keys()
+        if missing:
+            dropped.append(
+                f"missing {', '.join(sorted(missing))} in "
+                f"{entry.source_ref}: {bullet.text}"
+            )
+            return None
         invented = _digits(bullet.text) - _digits(entry.content)
         if invented:
             dropped.append(
                 f"numbers not in {entry.source_ref} "
                 f"({', '.join(sorted(invented))}): {bullet.text}"
             )
-            return False
-        return True
+            return None
+        return entry
 
-    roles = [
-        r.model_copy(update={"bullets": [b for b in r.bullets if keep(b)]})
-        for r in plan.roles
-    ]
-    projects = [
-        p.model_copy(update={"bullets": [b for b in p.bullets if keep(b)]})
-        for p in plan.projects
-    ]
+    role_bullets: dict[str, list[PlannedBullet]] = {}
+    role_titles: dict[str, str] = {}
+    for role in plan.roles:
+        for bullet in role.bullets:
+            entry = source_for(
+                bullet,
+                "experience",
+                {"title", "org", "location", "dates"},
+            )
+            if entry is None:
+                continue
+            role_bullets.setdefault(entry.entry_id, []).append(bullet)
+            role_titles.setdefault(entry.entry_id, role.title)
+
+    roles: list[PlannedRole] = []
+    for entry_id, bullets in role_bullets.items():
+        entry = by_id[entry_id]
+        details = _result_details(entry)
+        canonical_title = str(details["title"])
+        aliases = {
+            str(alias).casefold(): str(alias)
+            for alias in details.get("title_aliases", [canonical_title])
+        }
+        title = aliases.get(
+            role_titles[entry_id].strip().casefold(),
+            canonical_title,
+        )
+        roles.append(
+            PlannedRole(
+                title=title,
+                org=str(details["org"]),
+                location=str(details["location"]),
+                dates=str(details["dates"]),
+                bullets=bullets,
+            )
+        )
+
+    project_bullets: dict[str, list[PlannedBullet]] = {}
+    for project in plan.projects:
+        for bullet in project.bullets:
+            entry = source_for(
+                bullet,
+                "projects",
+                {"name", "stack", "dates"},
+            )
+            if entry is None:
+                continue
+            project_bullets.setdefault(entry.entry_id, []).append(bullet)
+
+    projects: list[PlannedProject] = []
+    for entry_id, bullets in project_bullets.items():
+        details = _result_details(by_id[entry_id])
+        link = details.get("link")
+        projects.append(
+            PlannedProject(
+                name=str(details["name"]),
+                stack=str(details["stack"]),
+                dates=str(details["dates"]),
+                link=link if isinstance(link, str) else None,
+                bullets=bullets,
+            )
+        )
+
+    grounded_skills: dict[str, str] = {}
+    for result in results:
+        if _result_category(result) != "skills":
+            continue
+        details = _result_details(result)
+        for skill in details.get("skills", []):
+            if not isinstance(skill, str):
+                continue
+            label, separator, _ = skill.partition(":")
+            if separator:
+                grounded_skills.setdefault(label.strip().casefold(), skill)
+
+    skills: list[str] = []
+    seen_skills: set[str] = set()
+    for skill in plan.skills:
+        label, separator, _ = skill.partition(":")
+        key = label.strip().casefold()
+        grounded = grounded_skills.get(key) if separator else None
+        if grounded is None:
+            dropped.append(f"skill not in a retrieved entry: {skill}")
+            continue
+        if key not in seen_skills:
+            skills.append(grounded)
+            seen_skills.add(key)
+
     return plan.model_copy(
         update={
-            "roles": [r for r in roles if r.bullets],
-            "projects": [p for p in projects if p.bullets],
+            "roles": roles,
+            "projects": projects,
+            "skills": skills,
             "dropped": dropped,
         }
     )
@@ -187,7 +292,7 @@ def tailor_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
                 brief=state.brief.summary
                 if state.brief
                 else "no research available",
-                entries=_corpus(results),
+                entries=format_search_results(results),
             ),
             BulletPlan,
             max_tokens=8192,

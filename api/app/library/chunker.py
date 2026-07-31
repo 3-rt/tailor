@@ -1,5 +1,5 @@
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
 
 MIN_CHUNK_CHARS = 40
@@ -14,6 +14,25 @@ SLUG_MAX_WORDS = 8
 
 _H2 = re.compile(r"^## +", re.MULTILINE)
 _H3 = re.compile(r"^### +", re.MULTILINE)
+_H2_LINE = re.compile(r"^## +(.+?)\s*$", re.MULTILINE)
+_H3_LINE = re.compile(r"^### +(.+?)\s*$", re.MULTILINE)
+_DATE_LINE = re.compile(r"^\*([^*\n]+)\*\s*$", re.MULTILINE)
+_ROLE_HEADING = re.compile(
+    r"^(?P<title>.+?)\s+[\u2014\u2013-]\s+"
+    r"(?P<org>.+?)\s+\((?P<location>[^()]*)\)\s*$"
+)
+_PROJECT_HEADING = re.compile(
+    r"^(?P<name>.+?)\s+[\u2014\u2013-]\s+\*(?P<stack>.+?)\*\s*$"
+)
+_GITHUB_LINK = re.compile(
+    r"^links:\s*.*?\bGitHub\s+(https://[^\s\u00b7]+)",
+    re.IGNORECASE | re.MULTILINE,
+)
+_SKILL_LINE = re.compile(
+    r"^- +\*\*(?P<label>[^*]+?):\*\*\s*(?P<value>.+?)\s*$",
+    re.MULTILINE,
+)
+_MARKDOWN_ESCAPE = re.compile(r"\\([#&_%$])")
 # Column-anchored on purpose: a wrapped continuation line and a nested sub-bullet are both indented,
 # and neither starts a new item.
 _BULLET = re.compile(r"^- +", re.MULTILINE)
@@ -25,12 +44,41 @@ _BOLD_LEAD = re.compile(r"^\*\*(.+?)\*\*", re.DOTALL)
 _DETAIL = re.compile(r"\s+[\u2014\u2013-]\s+|\s+\(")
 _EMPHASIS = re.compile(r"[*`_]")
 
+_EXPERIENCE_HEADINGS = {
+    "experience",
+    "professional-experience",
+    "work-experience",
+    "employment",
+    "employment-history",
+    "work-history",
+}
+_PROJECT_HEADINGS = {
+    "project",
+    "projects",
+    "personal-projects",
+    "selected-projects",
+    "portfolio",
+}
+_SKILL_HEADINGS = {
+    "skills",
+    "technical-skills",
+    "technologies",
+}
+
 
 @dataclass(frozen=True)
 class Chunk:
     title: str
     content: str
     source_ref: str
+    category: str | None = None
+    details: dict[str, object] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        category = self.category or infer_category(self.content)
+        details = self.details or infer_details(self.content, category)
+        object.__setattr__(self, "category", category)
+        object.__setattr__(self, "details", dict(details))
 
 
 def _short_title(text: str) -> str:
@@ -50,6 +98,100 @@ def _short_title(text: str) -> str:
 def _slug(text: str) -> str:
     words = [w for w in re.sub(r"[^a-z0-9]+", " ", text.lower()).split() if w]
     return "-".join(words[:SLUG_MAX_WORDS]) or "section"
+
+
+def _category(heading: str) -> str:
+    slug = _slug(heading)
+    if slug in _EXPERIENCE_HEADINGS:
+        return "experience"
+    if slug in _PROJECT_HEADINGS:
+        return "projects"
+    if slug in _SKILL_HEADINGS:
+        return "skills"
+    return slug
+
+
+def infer_category(content: str) -> str | None:
+    subheading = _H3_LINE.search(content)
+    if subheading:
+        heading = subheading.group(1).strip()
+        if _ROLE_HEADING.fullmatch(heading):
+            return "experience"
+        if _PROJECT_HEADING.fullmatch(heading):
+            return "projects"
+    if _SKILL_LINE.search(content):
+        return "skills"
+    heading = _H2_LINE.search(content)
+    return _category(heading.group(1)) if heading else None
+
+
+def _skill_text(match: re.Match[str]) -> str:
+    value = _MARKDOWN_ESCAPE.sub(r"\1", match.group("value").strip())
+    return f"{match.group('label').strip()}: {value}"
+
+
+def infer_details(
+    content: str,
+    category: str | None = None,
+) -> dict[str, object]:
+    category = category or infer_category(content)
+    heading_match = _H3_LINE.search(content)
+    heading = heading_match.group(1).strip() if heading_match else ""
+    date_match = _DATE_LINE.search(content)
+    dates = date_match.group(1).strip() if date_match else None
+
+    if category == "experience":
+        role = _ROLE_HEADING.fullmatch(heading)
+        if role is None:
+            return {}
+        title = role.group("title").strip()
+        aliases = [title]
+        functional = re.search(
+            r"resume uses[^\n]*?title\s+\*{0,2}[\"\u201c](.+?)[\"\u201d]\*{0,2}",
+            content,
+            re.IGNORECASE,
+        )
+        if functional and functional.group(1).strip() not in aliases:
+            aliases.append(functional.group(1).strip())
+        for changed in re.finditer(
+            r"[\"\u201c](?P<old>.+?)[\"\u201d]\s*(?:->|\u2192)\s*"
+            r"[\"\u201c](?P<new>.+?)[\"\u201d]",
+            content,
+        ):
+            if changed.group("old").strip().casefold() == title.casefold():
+                replacement = changed.group("new").strip()
+                if replacement not in aliases:
+                    aliases.append(replacement)
+        details: dict[str, object] = {
+            "title": title,
+            "org": role.group("org").strip(),
+            "location": role.group("location").strip(),
+            "title_aliases": aliases,
+        }
+        if dates:
+            details["dates"] = dates
+        return details
+
+    if category == "projects":
+        project = _PROJECT_HEADING.fullmatch(heading)
+        if project is None:
+            return {}
+        details = {
+            "name": project.group("name").strip(),
+            "stack": project.group("stack").strip(),
+        }
+        if dates:
+            details["dates"] = dates
+        link = _GITHUB_LINK.search(content)
+        if link:
+            details["link"] = link.group(1).rstrip(".,)")
+        return details
+
+    if category == "skills":
+        skills = [_skill_text(match) for match in _SKILL_LINE.finditer(content)]
+        return {"skills": skills} if skills else {}
+
+    return {}
 
 
 def _sections(text: str) -> list[tuple[str, str]]:
@@ -107,12 +249,22 @@ def chunk_markdown(text: str, source_prefix: str) -> list[Chunk]:
     chunks: list[Chunk] = []
     seen: dict[str, int] = {}
 
-    def add(title: str, content: str, slug: str) -> None:
+    def add(
+        title: str,
+        content: str,
+        slug: str,
+    ) -> None:
         if len(content) < MIN_CHUNK_CHARS:
             return
         seen[slug] = seen.get(slug, 0) + 1
         ref = f"{source_prefix}#{slug}" if seen[slug] == 1 else f"{source_prefix}#{slug}-{seen[slug]}"
-        chunks.append(Chunk(title=title, content=content, source_ref=ref))
+        chunks.append(
+            Chunk(
+                title=title,
+                content=content,
+                source_ref=ref,
+            )
+        )
 
     for heading, body in _sections(text):
         if heading == "intro":
@@ -122,12 +274,24 @@ def chunk_markdown(text: str, source_prefix: str) -> list[Chunk]:
         parent_slug = _slug(parent_title)
         parts = _by_subheading(body) or _by_bullet(body)
         if parts is None:
-            add(parent_title, f"## {heading}\n{body}", parent_slug)
+            add(
+                parent_title,
+                f"## {heading}\n{body}",
+                parent_slug,
+            )
             continue
         for title_source, sub_body in parts:
             if not title_source:
-                add(parent_title, f"## {heading}\n{sub_body}", parent_slug)
+                add(
+                    parent_title,
+                    f"## {heading}\n{sub_body}",
+                    parent_slug,
+                )
                 continue
             title = _short_title(title_source)
-            add(title, f"## {heading}\n{sub_body}", f"{parent_slug}-{_slug(title)}")
+            add(
+                title,
+                f"## {heading}\n{sub_body}",
+                f"{parent_slug}-{_slug(title)}",
+            )
     return chunks

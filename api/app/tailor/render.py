@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from pathlib import Path
 
 from app.pipeline.state import BulletPlan, PlannedBullet, PlannedProject, PlannedRole
@@ -26,6 +27,39 @@ _ESCAPES = {
 # A url is handed to \href unescaped, so only a conservative shape gets through. Anything else loses
 # its link rather than breaking the compile or smuggling markup into the document.
 _SAFE_URL = re.compile(r"^https://[A-Za-z0-9._/-]+$")
+_UNICODE_TEXT = {
+    ord("\u00a0"): " ",
+    ord("\u2010"): "-",
+    ord("\u2011"): "-",
+    ord("\u2012"): "-",
+    ord("\u2013"): "--",
+    ord("\u2014"): "-",
+    ord("\u2018"): "'",
+    ord("\u2019"): "'",
+    ord("\u201c"): '"',
+    ord("\u201d"): '"',
+    ord("\u2022"): "*",
+    ord("\u2026"): "...",
+    ord("\u2192"): "->",
+    ord("\u00d7"): "x",
+    ord("\u00f7"): "/",
+}
+
+
+def _ascii_text(text: str) -> str:
+    normalized = unicodedata.normalize(
+        "NFKD",
+        text.translate(_UNICODE_TEXT),
+    )
+    out: list[str] = []
+    for character in normalized:
+        if unicodedata.combining(character):
+            continue
+        if character in "\n\t" or 32 <= ord(character) <= 126:
+            out.append(character)
+        else:
+            out.append("?")
+    return "".join(out)
 
 
 def latex_escape(text: str) -> str:
@@ -34,7 +68,10 @@ def latex_escape(text: str) -> str:
     A stray `%` would comment out the rest of its line and silently truncate a bullet in a PDF a
     human then sends to an employer, so this is correctness rather than tidiness.
     """
-    return "".join(_ESCAPES.get(ch, ch) for ch in text)
+    return "".join(
+        _ESCAPES.get(character, character)
+        for character in _ascii_text(text)
+    )
 
 
 def _items(bullets: list[PlannedBullet]) -> str:

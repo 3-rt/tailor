@@ -21,6 +21,8 @@ class LibraryEntry(Base):
     source_ref: Mapped[str] = mapped_column(Text, unique=True)
     title: Mapped[str] = mapped_column(Text)
     content: Mapped[str] = mapped_column(Text)
+    category: Mapped[str | None] = mapped_column(Text, nullable=True)
+    details: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     embedding: Mapped[list[float]] = mapped_column(Vector(settings.embed_dim))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

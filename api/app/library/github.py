@@ -30,21 +30,45 @@ def _get(c: httpx.Client, url: str, headers: dict | None = None) -> httpx.Respon
     return resp
 
 
-# Setup, prerequisite and troubleshooting sections describe how to run the repo, not what Basil
-# built. A draft citing "Step 2: Get the device token" as evidence of engineering work is worse than
-# having no second source at all, so they never enter the library. Matching the ref slug rather than
-# the title also catches subsections nested under a skipped section.
-SKIP_SLUG = re.compile(
-    r"(^|-)("
-    r"step-\d|prerequisite|prerequisites|requirement|requirements|troubleshooting|"
-    r"installation|install|setup|getting-started|quickstart|quick-start|running|usage|"
-    r"configuration|config|environment-variables|license|contributing|changelog|faq|support"
-    r")(-|$)"
-)
+NOISE_HEADINGS = {
+    "prerequisite",
+    "prerequisites",
+    "requirement",
+    "requirements",
+    "troubleshooting",
+    "installation",
+    "install",
+    "setup",
+    "getting-started",
+    "quickstart",
+    "quick-start",
+    "running",
+    "usage",
+    "configuration",
+    "config",
+    "environment-variables",
+    "license",
+    "contributing",
+    "changelog",
+    "faq",
+    "support",
+}
+STEP_HEADING = re.compile(r"^step-\d+(?:-|$)")
+
+
+def _heading_slug(heading: str) -> str:
+    return "-".join(
+        re.sub(r"[^a-z0-9]+", " ", heading.casefold()).split()
+    )
 
 
 def is_substantive(chunk: Chunk) -> bool:
-    return SKIP_SLUG.search(chunk.source_ref.rsplit("#", 1)[-1]) is None
+    headings = [chunk.category or "", chunk.title]
+    for heading in headings:
+        slug = _heading_slug(heading)
+        if slug in NOISE_HEADINGS or STEP_HEADING.match(slug):
+            return False
+    return True
 
 
 def fetch_repo_docs(repo: str, client: httpx.Client | None = None) -> list[tuple[str, str]]:

@@ -5,7 +5,11 @@ from app.db import get_session
 from app.library.chunker import Chunk
 from app.library.embedder import FakeEmbedder
 from app.library.importer import sync_chunks
-from app.library.search import search_library
+from app.library.search import (
+    SearchResult,
+    format_search_results,
+    search_library,
+)
 from app.main import app
 
 
@@ -120,3 +124,61 @@ def test_results_carry_source_ref_and_full_content(session):
     assert lattice.source_ref == "master.md#lattice"
     assert lattice.content.startswith("## Lattice")
     assert "DAG workflows" in lattice.content
+
+
+def test_category_filter_applies_before_candidate_limits(session):
+    chunks = [
+        Chunk(
+            f"Role {i}",
+            f"## Experience\n### Engineer {i} - Acme (Toronto, ON)\n*2026*\n"
+            f"Built telemetry pipeline number {i} for production systems.",
+            f"master.md#experience-role-{i}",
+        )
+        for i in range(24)
+    ]
+    chunks.append(
+        Chunk(
+            "Lattice",
+            "## Portfolio\n### Lattice - *TypeScript*\n*2026*\n"
+            "Built the only project entry in this deliberately crowded corpus.",
+            "master.md#portfolio-lattice",
+        )
+    )
+    sync_chunks(
+        session,
+        FakeEmbedder(),
+        chunks,
+        source="master_md",
+        verified=True,
+        ref_prefix="master.md#",
+    )
+
+    results = search_library(
+        session,
+        FakeEmbedder(),
+        "telemetry",
+        k=3,
+        verified_only=True,
+        category="projects",
+    )
+
+    assert [r.title for r in results] == ["Lattice"]
+    assert results[0].category == "projects"
+    assert results[0].details["stack"] == "TypeScript"
+
+
+def test_result_prompt_formatting_has_one_owner():
+    results = [
+        SearchResult(
+            entry_id="e1",
+            source_ref="master.md#projects-lattice",
+            title="Lattice",
+            content="Built a learned router.",
+            source="master_md",
+            verified=True,
+            score=1.0,
+        )
+    ]
+    assert format_search_results(results) == (
+        "[e1] Lattice (master.md#projects-lattice)\nBuilt a learned router."
+    )
