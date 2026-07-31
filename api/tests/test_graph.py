@@ -320,3 +320,37 @@ def test_a_tailor_failure_stops_the_run_before_drafting(session, monkeypatch):
     assert "node.started" not in [
         e.type for e in events if e.node == "draft"
     ]
+
+
+def test_a_tailor_retry_does_not_skip_a_failed_plan(session, monkeypatch):
+    """A rejected plan is diagnostics, not a completed tailor checkpoint."""
+    attempts = []
+    rejected = BulletPlan(rationale="rejected")
+
+    def fail_after_validation(state, deps):
+        attempts.append("failed")
+        return state.model_copy(
+            update={
+                "plan": rejected,
+                "failed_node": "tailor",
+                "error": "all bullets were rejected",
+            }
+        ), Usage.zero()
+
+    def successful_retry(state, deps):
+        attempts.append("retried")
+        return state.model_copy(
+            update={"plan": rejected}
+        ), Usage.zero()
+
+    _patch_nodes(monkeypatch, tailor=fail_after_validation)
+    job = _job(session)
+
+    run_pipeline(session, job, NodeDeps(llm=object()))
+    session.commit()
+
+    _patch_nodes(monkeypatch, tailor=successful_retry)
+    state = run_pipeline(session, job, NodeDeps(llm=object()))
+
+    assert attempts == ["failed", "retried"]
+    assert state.failed_node is None

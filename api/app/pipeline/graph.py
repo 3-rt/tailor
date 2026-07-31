@@ -130,7 +130,26 @@ def _load_state(job: Job) -> JobState:
         # job_id in a stored checkpoint may be stale if the row was copied; the row id always wins.
         # The previous attempt's failure markers are cleared here rather than inside each node, so a
         # resume that succeeds cannot be mistaken for a repeat of the failure it is retrying.
-        return JobState.model_validate({**job.state, "job_id": str(job.id), "failed_node": None, "error": None})
+        state = JobState.model_validate(
+            {
+                **job.state,
+                "job_id": str(job.id),
+                "failed_node": None,
+                "error": None,
+            }
+        )
+        if job.state.get("failed_node") == "tailor":
+            # A rejected plan explains the failed attempt, but it is not a completed tailor
+            # checkpoint. Clear it with the dependent outputs so this retry cannot skip tailoring.
+            return state.model_copy(
+                update={
+                    "plan": None,
+                    "resume_pdf_path": None,
+                    "resume_compile_error": None,
+                    "answers": None,
+                }
+            )
+        return state
     return JobState(job_id=str(job.id), source_kind=job.source_kind, source_value=job.source_value)
 
 
