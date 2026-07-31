@@ -34,7 +34,7 @@ BMO = """## Experience
 
 *(Update: BMO end date changed to "Present".)*
 
-Built 3 automated detection pipelines over database query logs and tagged roughly 800 databases with a config-as-code playbook.
+Built 3 automated detection pipelines over database query logs, correlated 12 security events, and tagged roughly 800 databases with a config-as-code playbook.
 """
 SKILLS = """## Skills
 - **Languages:** TypeScript, Python, C\\#
@@ -221,7 +221,7 @@ def test_tailor_node_prompts_with_the_retrieved_entries(
     assert patched["effort"] == "high", "a bullet plan is not a low-effort extraction"
 
 
-def test_tailor_node_supplements_a_project_only_result_set_with_experience(
+def test_tailor_node_supplements_missing_required_categories(
     session,
     tmp_path,
     patched,
@@ -233,6 +233,7 @@ def test_tailor_node_supplements_a_project_only_result_set_with_experience(
         "master.md#experience-cybersecurity-engineer": (
             "22222222-2222-2222-2222-222222222222"
         ),
+        "master.md#skills": "33333333-3333-3333-3333-333333333333",
     }
     project = SearchResult(
         entry_id=ids["master.md#projects-lattice"],
@@ -254,6 +255,16 @@ def test_tailor_node_supplements_a_project_only_result_set_with_experience(
         score=1.0,
         category="experience",
     )
+    skills = SearchResult(
+        entry_id=ids["master.md#skills"],
+        source_ref="master.md#skills",
+        title="Skills",
+        content=SKILLS,
+        source="master_md",
+        verified=True,
+        score=1.0,
+        category="skills",
+    )
     calls = []
 
     def category_gap(
@@ -266,7 +277,12 @@ def test_tailor_node_supplements_a_project_only_result_set_with_experience(
         category=None,
     ):
         calls.append((query, category, k))
-        return [project] if category is None else [experience]
+        if category is None:
+            return [project]
+        return {"experience": [experience], "skills": [skills]}.get(
+            category,
+            [],
+        )
 
     monkeypatch.setattr(
         "app.pipeline.nodes.tailor.search_library",
@@ -277,9 +293,70 @@ def test_tailor_node_supplements_a_project_only_result_set_with_experience(
     state, _ = tailor_node(_state(job), _deps(session, tmp_path))
 
     assert state.failed_node is None
-    assert len(calls) == 2
+    assert len(calls) == 3
     assert calls[1][1:] == ("experience", 3)
+    assert calls[2][1:] == ("skills", 3)
     assert ids["master.md#experience-cybersecurity-engineer"] in patched["prompt"]
+    assert ids["master.md#skills"] in patched["prompt"]
+
+
+def test_tailor_node_fails_clearly_without_verified_skills(
+    session,
+    tmp_path,
+    patched,
+    monkeypatch,
+):
+    job = _job(session)
+    ids = {
+        "master.md#projects-lattice": "11111111-1111-1111-1111-111111111111",
+        "master.md#experience-cybersecurity-engineer": (
+            "22222222-2222-2222-2222-222222222222"
+        ),
+    }
+    results = [
+        SearchResult(
+            entry_id=ids["master.md#projects-lattice"],
+            source_ref="master.md#projects-lattice",
+            title="Lattice",
+            content=LATTICE,
+            source="master_md",
+            verified=True,
+            score=1.0,
+            category="projects",
+        ),
+        SearchResult(
+            entry_id=ids["master.md#experience-cybersecurity-engineer"],
+            source_ref="master.md#experience-cybersecurity-engineer",
+            title="Cybersecurity Engineer",
+            content=BMO,
+            source="master_md",
+            verified=True,
+            score=1.0,
+            category="experience",
+        ),
+    ]
+
+    def no_skills(
+        session,
+        embedder,
+        query,
+        *,
+        k,
+        verified_only,
+        category=None,
+    ):
+        return results if category is None else []
+
+    monkeypatch.setattr(
+        "app.pipeline.nodes.tailor.search_library",
+        no_skills,
+    )
+    patched["set_plan"](_plan(ids))
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node == "tailor"
+    assert "skills" in state.error
 
 
 def test_tailor_node_derives_all_rendered_metadata_from_retrieved_entries(
@@ -418,6 +495,47 @@ def test_tailor_node_drops_a_bullet_with_an_invented_number(
     assert "7" in state.error
 
 
+def test_tailor_node_drops_a_source_number_reassigned_to_another_claim(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](
+        _plan(
+            ids,
+            role_bullet="Built 12 automated detection pipelines over query logs",
+        )
+    )
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node == "tailor"
+    assert "numeric claims" in state.error
+    assert "12" in state.error
+
+
+def test_tailor_node_drops_a_number_that_loses_its_qualifier(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](
+        _plan(
+            ids,
+            role_bullet="Tagged 800 databases with a config-as-code playbook",
+        )
+    )
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node == "tailor"
+    assert "800 databases" in state.error
+
+
 def test_tailor_node_keeps_a_number_the_source_entry_contains(
     session,
     tmp_path,
@@ -449,7 +567,7 @@ def test_tailor_node_accepts_an_approximate_number_from_the_source(
         _plan(
             ids,
             role_bullet=(
-                "Tagged roughly 800 databases with a config-as-code playbook"
+                "Tagged about 800 databases with a config-as-code playbook"
             ),
         )
     )

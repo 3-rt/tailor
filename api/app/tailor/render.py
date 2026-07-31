@@ -131,8 +131,10 @@ def render_resume(plan: BulletPlan, template: Path = TEMPLATE) -> str:
     """
     roles = [r for r in plan.roles if r.bullets]
     projects = [p for p in plan.projects if p.bullets]
-    if not roles or not projects:
-        raise ValueError("plan has no usable experience or project entries after validation")
+    if not roles or not projects or not plan.skills:
+        raise ValueError(
+            "plan has no usable experience, project or skills entries after validation"
+        )
 
     return (
         template.read_text()

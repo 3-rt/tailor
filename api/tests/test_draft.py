@@ -242,6 +242,43 @@ def test_a_word_limit_is_stated_in_the_prompt(session, tmp_path, answers):
     assert "150 words" in answers["prompts"][0]
 
 
+def test_every_stated_limit_is_prompted_retried_and_enforced(
+    session,
+    tmp_path,
+    answers,
+):
+    _seed(session)
+    job = _job(session)
+    answers["queue"] = [
+        DraftedAnswer(answer="lengthy " * 8),
+        DraftedAnswer(answer="short answer"),
+    ]
+
+    state, _ = draft_node(
+        _state(
+            job,
+            [
+                Question(
+                    text="Why us?",
+                    word_limit=20,
+                    char_limit=50,
+                )
+            ],
+        ),
+        _deps(session, tmp_path),
+    )
+
+    assert "20 words" in answers["prompts"][0]
+    assert "50 characters" in answers["prompts"][0]
+    assert len(answers["prompts"]) == 2
+    assert state.answers[0].answer == "short answer"
+    assert state.answers[0].over_limit is False
+    row = session.scalars(select(Draft)).one()
+    assert row.word_limit == 20
+    assert row.char_limit == 50
+    assert row.over_limit is False
+
+
 def test_an_over_length_answer_is_retried_once_and_accepted_when_it_fits(
     session,
     tmp_path,

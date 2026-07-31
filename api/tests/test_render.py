@@ -165,3 +165,8 @@ def test_render_refuses_a_plan_with_no_usable_entries():
     """An empty itemize is a LaTeX error, so this has to fail here with a readable message."""
     with pytest.raises(ValueError, match="no usable"):
         render_resume(_plan(projects=[]))
+
+
+def test_render_refuses_a_plan_with_no_grounded_skills():
+    with pytest.raises(ValueError, match="skills"):
+        render_resume(_plan(skills=[]))

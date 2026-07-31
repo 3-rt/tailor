@@ -40,24 +40,56 @@ Rules:
 
 RETRY_SUFFIX = """
 
-Your previous answer was {actual} {unit}, over the stated limit of {limit}. Rewrite it to fit.
+Your previous answer exceeded these limits: {overages}.
+Rewrite it to fit every stated limit: {limits}.
 Previous drafted answer and citations:
 {previous}
 
 Keep the claims that were cited, drop the least important material, and do not add new claims."""
 
 
-def _limit(question: Question) -> tuple[int, str] | None:
-    """(limit, unit) for whichever limit the posting stated, or None when it stated neither."""
+def _limits(question: Question) -> list[tuple[int, str]]:
+    limits: list[tuple[int, str]] = []
     if question.word_limit is not None:
-        return question.word_limit, "words"
+        limits.append((question.word_limit, "words"))
     if question.char_limit is not None:
-        return question.char_limit, "characters"
-    return None
+        limits.append((question.char_limit, "characters"))
+    return limits
 
 
 def _measure(answer: str, unit: str) -> int:
     return len(answer.split()) if unit == "words" else len(answer)
+
+
+def _overages(
+    answer: str,
+    limits: list[tuple[int, str]],
+) -> list[tuple[int, int, str]]:
+    return [
+        (actual, cap, unit)
+        for cap, unit in limits
+        if (actual := _measure(answer, unit)) > cap
+    ]
+
+
+def _fit_score(
+    answer: str,
+    limits: list[tuple[int, str]],
+) -> tuple[int, float, float]:
+    overages = _overages(answer, limits)
+    normalized_overage = sum(
+        (actual - cap) / max(abs(cap), 1)
+        for actual, cap, _ in overages
+    )
+    normalized_length = sum(
+        _measure(answer, unit) / max(abs(cap), 1)
+        for cap, unit in limits
+    )
+    return len(overages), normalized_overage, normalized_length
+
+
+def _limits_text(limits: list[tuple[int, str]]) -> str:
+    return ", ".join(f"{cap} {unit}" for cap, unit in limits)
 
 
 def _resolve(
@@ -90,17 +122,26 @@ def _draft_one(
     parsed,
     brief,
 ) -> tuple[Answer, Usage]:
-    limit = _limit(question)
+    limits = _limits(question)
     prompt = DRAFT_PROMPT.format(
         role=parsed.role,
         company=parsed.company,
         brief=brief.summary if brief else "no research available",
         question=question.text,
-        limit=f"\nStated limit: {limit[0]} {limit[1]} maximum."
-        if limit
+        limit=(
+            "\nStated limits:\n"
+            + "\n".join(
+                f"- {cap} {unit} maximum."
+                for cap, unit in limits
+            )
+        )
+        if limits
         else "",
-        limit_rule=f"\n- The answer must be at most {limit[0]} {limit[1]}."
-        if limit
+        limit_rule="".join(
+            f"\n- The answer must be at most {cap} {unit}."
+            for cap, unit in limits
+        )
+        if limits
         else "",
         entries=format_search_results(results),
     )
@@ -113,10 +154,9 @@ def _draft_one(
         effort="high",
     )
     over_limit = False
-    if limit is not None:
-        cap, unit = limit
-        actual = _measure(drafted.answer, unit)
-        if actual > cap:
+    if limits:
+        overages = _overages(drafted.answer, limits)
+        if overages:
             # One tightening pass, never a loop: a model that cannot hit the limit twice will not hit
             # it on the fifth try either, and the reviewer would rather see a flagged answer than pay
             # for four more calls.
@@ -125,9 +165,11 @@ def _draft_one(
                     deps.llm,
                     prompt
                     + RETRY_SUFFIX.format(
-                        actual=actual,
-                        unit=unit,
-                        limit=cap,
+                        overages=", ".join(
+                            f"{actual} {unit} with a {cap} {unit} maximum"
+                            for actual, cap, unit in overages
+                        ),
+                        limits=_limits_text(limits),
                         previous=drafted.model_dump_json(),
                     ),
                     DraftedAnswer,
@@ -138,9 +180,12 @@ def _draft_one(
                 add_usage(exc, usage)
                 raise
             usage = usage + retry_usage
-            if _measure(retried.answer, unit) < actual:
-                drafted, actual = retried, _measure(retried.answer, unit)
-            over_limit = actual > cap
+            if _fit_score(retried.answer, limits) < _fit_score(
+                drafted.answer,
+                limits,
+            ):
+                drafted = retried
+            over_limit = bool(_overages(drafted.answer, limits))
 
     citations, unsupported = _resolve(drafted, results)
     return (

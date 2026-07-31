@@ -1,5 +1,6 @@
 import re
 import uuid
+from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
@@ -29,11 +30,12 @@ RETRIEVAL_K = 12
 MAX_REQUIREMENTS_IN_QUERY = 12
 CATEGORY_ADD_K = 3
 
-# The template requires at least one Experience and one Projects entry. Generic relevance retrieval
-# can legitimately return only one category, so missing categories get a focused verified-only scan.
+# The template requires Experience, Projects and Skills content. Generic relevance retrieval can
+# legitimately return only one category, so missing categories get a focused verified-only scan.
 CATEGORY_QUERIES = (
     ("experience", "professional work experience employment"),
     ("projects", "software engineering projects"),
+    ("skills", "technical skills tools languages frameworks"),
 )
 
 TAILOR_PROMPT = """Select and reword resume content for one specific job application.
@@ -66,10 +68,66 @@ Rules:
 - Keep each bullet to one line of a resume, roughly 25 to 40 words.
 - Aim for 2 roles and 3 projects, at most 4 bullets each. This is a one page resume."""
 
-# Every digit run in a bullet has to appear in the entry it claims to come from. Thousands separators
-# are normalised away so "800" still matches a source that writes "800" and a bullet that writes
-# "1,128" still matches a source that writes "1128".
-_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_NUMBER = re.compile(
+    r"(?:(?P<prefix>"
+    r"at\s+least|at\s+most|more\s+than|less\s+than|up\s+to|"
+    r"roughly|approximately|approx\.?|about|around|nearly|almost|over|under|~"
+    r")\s*)?"
+    r"(?<![\w])(?P<number>\d[\d,]*(?:\.\d+)?)"
+    r"(?P<suffix>[+%]|[kKmMbBxX])?(?![\w])",
+    re.IGNORECASE,
+)
+_CONTEXT_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9+#]*")
+_CONTEXT_STOPS = {
+    "across",
+    "after",
+    "and",
+    "as",
+    "at",
+    "before",
+    "but",
+    "by",
+    "for",
+    "from",
+    "in",
+    "into",
+    "of",
+    "on",
+    "or",
+    "over",
+    "per",
+    "that",
+    "through",
+    "to",
+    "under",
+    "using",
+    "via",
+    "which",
+    "while",
+    "who",
+    "with",
+}
+_APPROXIMATE = {
+    "about",
+    "approx",
+    "approximately",
+    "around",
+    "roughly",
+    "~",
+}
+_LOWER_INCLUSIVE = {"at least"}
+_LOWER_EXCLUSIVE = {"more than", "over"}
+_UPPER_INCLUSIVE = {"at most", "up to"}
+_UPPER_EXCLUSIVE = {"less than", "under"}
+_BELOW_APPROXIMATE = {"almost", "nearly"}
+
+
+@dataclass(frozen=True)
+class _NumericClaim:
+    value: str
+    qualifier: str
+    subject: str | None
+    modifiers: frozenset[str]
 
 
 def _query(parsed: ParsedJD) -> str:
@@ -112,14 +170,144 @@ def _retrieve(
             category=category,
         )
         for candidate in candidates:
-            if candidate.entry_id not in seen:
+            if (
+                candidate.entry_id not in seen
+                and _result_category(candidate) == category
+            ):
                 results.append(candidate)
                 seen.add(candidate.entry_id)
+    missing = [
+        category
+        for category, _ in CATEGORY_QUERIES
+        if not any(
+            _result_category(result) == category
+            for result in results
+        )
+    ]
+    if missing:
+        raise ValueError(
+            "no verified library entries matched required categories: "
+            + ", ".join(missing)
+        )
     return results
 
 
-def _digits(text: str) -> set[str]:
-    return {m.group(0).replace(",", "") for m in _NUMBER.finditer(text)}
+def _normalize_context_token(token: str) -> str:
+    token = token.casefold()
+    if token.endswith("ies") and len(token) > 4:
+        return token[:-3] + "y"
+    if (
+        token.endswith("s")
+        and len(token) > 3
+        and not token.endswith(("is", "ss", "us"))
+    ):
+        return token[:-1]
+    return token
+
+
+def _context_after(
+    text: str,
+    end: int,
+) -> tuple[str | None, frozenset[str]]:
+    tail = text[end:]
+    tokens: list[str] = []
+    cursor = 0
+    for token_match in _CONTEXT_TOKEN.finditer(tail):
+        separator = tail[cursor : token_match.start()]
+        if "\n" in separator or re.search(r"[.!?;:,]", separator):
+            break
+        token = _normalize_context_token(token_match.group(0))
+        if token in _CONTEXT_STOPS:
+            break
+        tokens.append(token)
+        cursor = token_match.end()
+        if len(tokens) == 4:
+            break
+    if not tokens:
+        return None, frozenset()
+    return tokens[-1], frozenset(tokens[:-1])
+
+
+def _subject_before(text: str, start: int) -> str | None:
+    head = text[:start]
+    boundary = max(
+        (head.rfind(character) for character in "\n.!?;:"),
+        default=-1,
+    )
+    tokens = [
+        _normalize_context_token(match.group(0))
+        for match in _CONTEXT_TOKEN.finditer(head[boundary + 1 :])
+    ]
+    meaningful = [
+        token for token in tokens if token not in _CONTEXT_STOPS
+    ]
+    return meaningful[-1] if meaningful else None
+
+
+def _qualifier(match: re.Match[str]) -> str:
+    prefix = (match.group("prefix") or "").casefold().rstrip(".")
+    prefix = re.sub(r"\s+", " ", prefix)
+    if prefix in _APPROXIMATE:
+        qualifier = "approximate"
+    elif prefix in _LOWER_INCLUSIVE:
+        qualifier = "lower-inclusive"
+    elif prefix in _LOWER_EXCLUSIVE:
+        qualifier = "lower-exclusive"
+    elif prefix in _UPPER_INCLUSIVE:
+        qualifier = "upper-inclusive"
+    elif prefix in _UPPER_EXCLUSIVE:
+        qualifier = "upper-exclusive"
+    elif prefix in _BELOW_APPROXIMATE:
+        qualifier = "below-approximate"
+    else:
+        qualifier = "exact"
+    if match.group("suffix") == "+":
+        if qualifier == "exact":
+            return "lower-inclusive"
+        if qualifier != "lower-inclusive":
+            return f"{qualifier}+lower-inclusive"
+    return qualifier
+
+
+def _numeric_claims(text: str) -> list[_NumericClaim]:
+    claims: list[_NumericClaim] = []
+    for match in _NUMBER.finditer(text):
+        suffix = match.group("suffix") or ""
+        value = match.group("number").replace(",", "")
+        if suffix != "+":
+            value += suffix.casefold()
+        subject, modifiers = _context_after(text, match.end())
+        if subject is None:
+            subject = _subject_before(text, match.start())
+        claims.append(
+            _NumericClaim(
+                value=value,
+                qualifier=_qualifier(match),
+                subject=subject,
+                modifiers=modifiers,
+            )
+        )
+    return claims
+
+
+def _supports_numeric_claim(
+    source: _NumericClaim,
+    candidate: _NumericClaim,
+) -> bool:
+    return (
+        source.value == candidate.value
+        and source.qualifier == candidate.qualifier
+        and source.subject == candidate.subject
+        and candidate.modifiers <= source.modifiers
+    )
+
+
+def _claim_label(claim: _NumericClaim) -> str:
+    return " ".join(
+        part
+        for part in (claim.qualifier, claim.value, claim.subject)
+        if part
+    )
 
 
 def _validate(plan: BulletPlan, results: list[SearchResult]) -> BulletPlan:
@@ -156,11 +344,20 @@ def _validate(plan: BulletPlan, results: list[SearchResult]) -> BulletPlan:
                 f"{entry.source_ref}: {bullet.text}"
             )
             return None
-        invented = _digits(bullet.text) - _digits(entry.content)
-        if invented:
+        source_claims = _numeric_claims(entry.content)
+        unsupported = [
+            claim
+            for claim in _numeric_claims(bullet.text)
+            if not any(
+                _supports_numeric_claim(source, claim)
+                for source in source_claims
+            )
+        ]
+        if unsupported:
             dropped.append(
-                f"numbers not in {entry.source_ref} "
-                f"({', '.join(sorted(invented))}): {bullet.text}"
+                f"numeric claims not in {entry.source_ref} "
+                f"({', '.join(_claim_label(claim) for claim in unsupported)}): "
+                f"{bullet.text}"
             )
             return None
         return entry
