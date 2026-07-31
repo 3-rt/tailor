@@ -1106,7 +1106,7 @@ git commit -m "feat: separate run lifecycle and version generated artifacts"
 - Consumes: current `Job.state`, versioned `ResumeVersion` and `Draft` rows, `Edit`, `Memory`, and `LibraryEntry`.
 - Produces: `build_review(session: Session, job: Job) -> dict`, `GET /jobs/{id}/review`, and `GET /jobs/{id}/resume.tex`; list/detail job JSON gains `run_status`, `current_stage`, `updated_at`, and `question_count`.
 
-- [ ] **Step 1: Share the API client fixture across route test modules**
+- [x] **Step 1: Share the API client fixture across route test modules**
 
 Move the existing `FakeRedis` class and `client` fixture out of `api/tests/test_jobs_api.py` and into `api/tests/conftest.py`. Add these imports to `conftest.py` after `FAKE_EMBEDDINGS` is set:
 
@@ -1171,7 +1171,7 @@ def client(session, test_engine):
 
 Remove the now-unused `pytest`, `TestClient`, `sessionmaker`, `get_session`, `get_session_factory`, `app`, and `get_redis` imports from `test_jobs_api.py`. Keep its `process_one` import.
 
-- [ ] **Step 2: Write failing review API tests**
+- [x] **Step 2: Write failing review API tests**
 
 Create `api/tests/test_review_api.py`, then add:
 
@@ -1388,7 +1388,7 @@ def test_list_jobs_includes_board_and_run_summary(client, session):
     assert body["updated_at"] is not None
 ```
 
-- [ ] **Step 3: Run the review tests to verify they fail**
+- [x] **Step 3: Run the review tests to verify they fail**
 
 Run:
 
@@ -1398,7 +1398,7 @@ cd api && uv run pytest tests/test_review_api.py tests/test_jobs_api.py -q
 
 Expected: `GET /jobs/{id}/review` and `/resume.tex` return 404, and list output lacks run summary fields.
 
-- [ ] **Step 4: Create the review read model**
+- [x] **Step 4: Create the review read model**
 
 Create `api/app/review.py`:
 
@@ -1599,7 +1599,7 @@ def build_review(session: Session, job: Job) -> dict:
     }
 ```
 
-- [ ] **Step 5: Add the review routes**
+- [x] **Step 5: Add the review routes**
 
 Create `api/app/routes/review.py`:
 
@@ -1662,7 +1662,7 @@ from app.routes.review import router as review_router
 app.include_router(review_router)
 ```
 
-- [ ] **Step 6: Enrich job summaries and reuse the latest-resume helper**
+- [x] **Step 6: Enrich job summaries and reuse the latest-resume helper**
 
 In `api/app/routes/jobs.py`, import `latest_resume` from `app.review`, delete the local `_latest_resume`, and replace its callers. Extend `_job_dict`:
 
@@ -1689,7 +1689,7 @@ In `api/app/routes/jobs.py`, import `latest_resume` from `app.review`, delete th
 
 Keep `GET /jobs/{id}/artifacts` backward compatible for the old `/runs` page until Task 8 redirects it, but make its draft selection call `latest_drafts(session, job)` so it never returns superseded versions.
 
-- [ ] **Step 7: Run the focused API tests**
+- [x] **Step 7: Run the focused API tests**
 
 Run:
 
@@ -1699,7 +1699,7 @@ cd api && uv run pytest tests/test_review_api.py tests/test_jobs_api.py -q
 
 Expected: all focused tests pass.
 
-- [ ] **Step 8: Run the task boundary checks**
+- [x] **Step 8: Run the task boundary checks**
 
 Run:
 
@@ -1710,7 +1710,7 @@ cd ../web && npm run lint && npx tsc --noEmit
 
 Expected: all commands pass.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add api/app/review.py api/app/routes/review.py api/app/routes/jobs.py api/app/main.py api/tests/conftest.py api/tests/test_review_api.py api/tests/test_jobs_api.py docs/plans/2026-07-31-day4-dashboard-review.md

@@ -1,16 +1,11 @@
 import json
 from types import SimpleNamespace
 
-import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
 
-from app.db import get_session, get_session_factory
 from app.library.chunker import Chunk
 from app.library.embedder import FakeEmbedder
 from app.library.importer import sync_chunks
-from app.main import app
 from app.models import Draft, Event, Job, LibraryEntry, ResumeVersion
 from app.pipeline.state import (
     BulletPlan,
@@ -20,46 +15,7 @@ from app.pipeline.state import (
     PlannedRole,
     ResearchBrief,
 )
-from app.queue import get_redis, process_one
-
-
-class FakeRedis:
-    def __init__(self):
-        self.pushed = []
-        self.lists = {}
-
-    def lpush(self, key, value):
-        self.pushed.append((key, value))
-        self.lists.setdefault(key, []).insert(0, value)
-
-    def blmove(self, source, destination, timeout=0, src="LEFT", dest="RIGHT"):
-        items = self.lists.get(source) or []
-        if not items:
-            return None
-        value = items.pop() if src == "RIGHT" else items.pop(0)
-        target = self.lists.setdefault(destination, [])
-        target.append(value) if dest == "RIGHT" else target.insert(0, value)
-        return value
-
-    def lrem(self, key, count, value):
-        items = self.lists.get(key) or []
-        if value not in items:
-            return 0
-        items.remove(value)
-        return 1
-
-
-@pytest.fixture()
-def client(session, test_engine):
-    fake_redis = FakeRedis()
-    app.dependency_overrides[get_session] = lambda: session
-    app.dependency_overrides[get_redis] = lambda: fake_redis
-    # The SSE generator opens its own sessions; point them at the test database.
-    app.dependency_overrides[get_session_factory] = lambda: sessionmaker(bind=test_engine)
-    with TestClient(app) as c:
-        c.fake_redis = fake_redis
-        yield c
-    app.dependency_overrides.clear()
+from app.queue import process_one
 
 
 def _fake_pdf(out_dir, name="resume"):
@@ -478,3 +434,29 @@ def test_resume_pdf_refuses_a_path_outside_the_artifacts_root(
     session.commit()
 
     assert client.get(f"/jobs/{job.id}/resume.pdf").status_code == 404
+
+
+def test_list_jobs_includes_board_and_run_summary(client, session):
+    job = Job(
+        status="researched",
+        run_status="running",
+        current_stage="tailor",
+        source_kind="text",
+        source_value="jd",
+        state={
+            "parsed": {
+                "company": "Acme",
+                "role": "Engineer",
+                "questions": [{"text": "Why us?"}, {"text": "Why you?"}],
+            }
+        },
+    )
+    session.add(job)
+    session.commit()
+
+    body = client.get("/jobs").json()[0]
+    assert body["status"] == "researched"
+    assert body["run_status"] == "running"
+    assert body["current_stage"] == "tailor"
+    assert body["question_count"] == 2
+    assert body["updated_at"] is not None

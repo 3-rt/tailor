@@ -7,6 +7,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Identity,
     Integer,
     Text,
     UniqueConstraint,
@@ -168,6 +169,9 @@ class Edit(Base):
         primary_key=True,
         default=uuid.uuid4,
     )
+    # `id` is random and `created_at` is transaction time, so neither orders an append-only log.
+    # This is the same monotonic cursor trick Event uses.
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(always=False))
     draft_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("drafts.id", ondelete="CASCADE"),

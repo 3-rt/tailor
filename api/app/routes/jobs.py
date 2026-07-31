@@ -11,8 +11,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
 from app.db import get_session, get_session_factory
-from app.models import Draft, Event, Job, ResumeVersion
+from app.models import Event, Job
 from app.queue import enqueue, get_redis
+from app.review import latest_drafts, latest_resume
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -37,14 +38,23 @@ def _classify(source: str) -> str:
 
 
 def _job_dict(job: Job, include_state: bool = False) -> dict:
+    parsed = job.state.get("parsed") or {}
     body = {
         "id": str(job.id),
         "status": job.status,
+        "run_status": job.run_status,
+        "current_stage": job.current_stage,
         "source_kind": job.source_kind,
         "source_value": job.source_value,
         "company": job.company,
         "role": job.role,
-        "created_at": job.created_at.isoformat() if job.created_at else None,
+        "question_count": len(parsed.get("questions", [])),
+        "created_at": (
+            job.created_at.isoformat() if job.created_at else None
+        ),
+        "updated_at": (
+            job.updated_at.isoformat() if job.updated_at else None
+        ),
     }
     if include_state:
         body["state"] = job.state
@@ -63,20 +73,6 @@ def _event_dict(event: Event) -> dict:
         "duration_ms": event.duration_ms,
         "created_at": event.created_at.isoformat() if event.created_at else None,
     }
-
-
-def _latest_resume(
-    session: Session,
-    job_id: uuid.UUID,
-) -> ResumeVersion | None:
-    return session.scalars(
-        select(ResumeVersion)
-        .where(ResumeVersion.job_id == job_id)
-        .order_by(
-            ResumeVersion.created_at.desc(),
-            ResumeVersion.id.desc(),
-        )
-    ).first()
 
 
 @router.post("", status_code=201)
@@ -111,13 +107,12 @@ def get_artifacts(
     job_id: uuid.UUID,
     session: Session = Depends(get_session),
 ) -> dict:
-    """The reviewable output of a run: the latest resume plus every drafted answer."""
-    resume = _latest_resume(session, job_id)
-    drafts = session.scalars(
-        select(Draft)
-        .where(Draft.job_id == job_id)
-        .order_by(Draft.created_at, Draft.id)
-    ).all()
+    """The reviewable output of a run: the latest resume plus the current answer per question."""
+    job = session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    resume = latest_resume(session, job_id)
+    drafts = latest_drafts(session, job)
     return {
         "resume": None
         if resume is None
@@ -150,7 +145,7 @@ def get_resume_pdf(
     session: Session = Depends(get_session),
 ) -> FileResponse:
     """Serve the compiled resume. 404 covers both "never compiled" and "compile failed"."""
-    resume = _latest_resume(session, job_id)
+    resume = latest_resume(session, job_id)
     if resume is None or resume.pdf_path is None:
         raise HTTPException(
             status_code=404,

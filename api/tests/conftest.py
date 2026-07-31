@@ -5,10 +5,14 @@ os.environ.setdefault("FAKE_EMBEDDINGS", "1")
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
+from app.db import get_session, get_session_factory
+from app.main import app
+from app.queue import get_redis
 
 
 @pytest.fixture(scope="session")
@@ -43,3 +47,51 @@ def session(test_engine):
         s.commit()
         yield s
         s.rollback()
+
+
+class FakeRedis:
+    def __init__(self):
+        self.pushed = []
+        self.lists = {}
+
+    def lpush(self, key, value):
+        self.pushed.append((key, value))
+        self.lists.setdefault(key, []).insert(0, value)
+
+    def blmove(
+        self,
+        source,
+        destination,
+        timeout=0,
+        src="LEFT",
+        dest="RIGHT",
+    ):
+        items = self.lists.get(source) or []
+        if not items:
+            return None
+        value = items.pop() if src == "RIGHT" else items.pop(0)
+        target = self.lists.setdefault(destination, [])
+        target.append(value) if dest == "RIGHT" else target.insert(0, value)
+        return value
+
+    def lrem(self, key, count, value):
+        items = self.lists.get(key) or []
+        if value not in items:
+            return 0
+        items.remove(value)
+        return 1
+
+
+@pytest.fixture()
+def client(session, test_engine):
+    fake_redis = FakeRedis()
+    app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[get_redis] = lambda: fake_redis
+    # The SSE generator opens its own sessions; point them at the test database.
+    app.dependency_overrides[get_session_factory] = lambda: sessionmaker(
+        bind=test_engine
+    )
+    with TestClient(app) as test_client:
+        test_client.fake_redis = fake_redis
+        yield test_client
+    app.dependency_overrides.clear()
