@@ -2,7 +2,16 @@ import uuid
 from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, Text, func
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -33,6 +42,9 @@ class Job(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     status: Mapped[str] = mapped_column(Text, default="saved", server_default="saved")
+    # `status` is the durable application-board state. Worker ownership belongs to run_status.
+    run_status: Mapped[str] = mapped_column(Text, default="idle", server_default="idle")
+    current_stage: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_kind: Mapped[str] = mapped_column(Text)
     source_value: Mapped[str] = mapped_column(Text)
     company: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -72,10 +84,19 @@ class ResumeVersion(Base):
 
     __tablename__ = "resume_versions"
 
+    __table_args__ = (
+        UniqueConstraint(
+            "job_id",
+            "version",
+            name="uq_resume_versions_job_version",
+        ),
+    )
+
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     job_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE")
     )
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     plan: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     tex: Mapped[str] = mapped_column(Text)
     pdf_path: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -87,6 +108,15 @@ class Draft(Base):
     """One answer to one application question, with the library entry behind each factual claim."""
 
     __tablename__ = "drafts"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "job_id",
+            "question",
+            "version",
+            name="uq_drafts_job_question_version",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     job_id: Mapped[uuid.UUID] = mapped_column(
@@ -101,3 +131,63 @@ class Draft(Base):
     over_limit: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Memory(Base):
+    """One typed, embedded learning extracted from an accepted answer edit."""
+
+    __tablename__ = "memories"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    type: Mapped[str] = mapped_column(Text)
+    scope: Mapped[str] = mapped_column(Text, default="global", server_default="global")
+    content: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list[float]] = mapped_column(Vector(settings.embed_dim))
+    active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        server_default="true",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+
+
+class Edit(Base):
+    """An immutable accepted before/after pair and the memory learned from it."""
+
+    __tablename__ = "edits"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    draft_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("drafts.id", ondelete="CASCADE"),
+    )
+    before_text: Mapped[str] = mapped_column(Text)
+    after_text: Mapped[str] = mapped_column(Text)
+    edit_distance: Mapped[int] = mapped_column(Integer)
+    memory_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("memories.id", ondelete="SET NULL"),
+        nullable=True,
+        unique=True,
+    )
+    memory_status: Mapped[str] = mapped_column(
+        Text,
+        default="pending",
+        server_default="pending",
+    )
+    memory_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
