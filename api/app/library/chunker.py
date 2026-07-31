@@ -145,6 +145,12 @@ def _skill_text(match: re.Match[str]) -> str:
 
 
 def _dates(content: str) -> str | None:
+    """The entry's dates as `start - end`, with any stated end-date correction applied.
+
+    master.md writes the separator as an en dash, an em dash or `--` and sometimes trails a `·`
+    aside, while the resume prints one form. A later "end date changed to ..." note inside the entry
+    is the authoritative end date, so it wins over the one on the heading's date line.
+    """
     match = _DATE_LINE.search(content)
     if match is None:
         return None
@@ -232,6 +238,12 @@ def _apply_document_title_changes(
     chunks: list[Chunk],
     text: str,
 ) -> list[Chunk]:
+    """Apply `"old" -> "new"` title updates stated anywhere in the document.
+
+    master.md records a title change under Backlog / Notes rather than under the role it renames, so
+    inference confined to one chunk would persist the stale title and the resume would print it. The
+    old title stays in `title_aliases` so retrieval still matches text that uses it.
+    """
     changes = [
         (match.group("old").strip(), match.group("new").strip())
         for match in _TITLE_CHANGE.finditer(text)

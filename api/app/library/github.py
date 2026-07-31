@@ -70,6 +70,14 @@ def _is_noise_heading(heading: str) -> bool:
 
 
 def is_substantive(chunk: Chunk) -> bool:
+    """False for setup, boilerplate and troubleshooting sections, which say nothing about Basil.
+
+    The parent `##` is read out of the chunk body rather than taken from its title, because a
+    subsection of `## Setup` carries an innocuous heading of its own (`Get the device token`); only
+    the real Markdown hierarchy catches everything under a skipped section. This is a noise reducer,
+    not a safety boundary: GitHub entries are imported unverified and are not citable until Basil
+    approves them.
+    """
     parent = H2_HEADING.search(chunk.content)
     current = H3_HEADING.search(chunk.content)
     headings = [

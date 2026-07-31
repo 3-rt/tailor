@@ -64,6 +64,9 @@ def _ascii_text(text: str) -> str:
             out.append(character)
         else:
             out.append("?")
+    # Whitespace collapses last, after the newlines above have served as ordinary separators. A blank
+    # line inside a `\resumeItem{...}` argument is a `\par`, which TeX refuses in a short argument, so
+    # model prose that arrives with a paragraph break would fail the compile rather than render.
     return re.sub(r"\s+", " ", "".join(out)).strip()
 
 

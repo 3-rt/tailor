@@ -68,6 +68,12 @@ Rules:
 - Keep each bullet to one line of a resume, roughly 25 to 40 words.
 - Aim for 2 roles and 3 projects, at most 4 bullets each. This is a one page resume."""
 
+# Every number in a bullet has to survive from the entry it cites, and matching bare digits is not
+# enough: an entry saying "500 requests" must not license a bullet saying "over 500 users". A claim is
+# therefore the number plus the qualifier in front of it ("over", "roughly", a trailing "+"), the
+# subject it counts, and the words modifying that subject, so a bullet may drop context its source
+# carried but never add context of its own. Thousands separators are normalised away, so a bullet
+# writing "1,128" still matches a source writing "1128".
 _NUMBER = re.compile(
     r"(?:(?P<prefix>"
     r"at\s+least|at\s+most|more\s+than|less\s+than|up\s+to|"
