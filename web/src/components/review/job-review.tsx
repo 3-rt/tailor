@@ -176,7 +176,7 @@ export function JobReview({ jobId }: { jobId: string }) {
       )}
 
       <section className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="grid gap-10">
+        <div className="grid content-start gap-10">
           <header>
             <p className="eyebrow">Human review gate</p>
             <h2 className="font-heading mt-2 text-4xl">Application answers</h2>

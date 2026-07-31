@@ -5809,7 +5809,7 @@ git commit -m "feat: add answer review and visible memory capture"
 - Consumes: the complete Day 4 implementation, the existing live job `f4e453ba-8e2c-4495-965b-3a48af982a2c`, Compose, Playwright, and no-mistakes.
 - Produces: one real accepted answer edit, one real embedded memory or an explicit visible skip/failure diagnosis, desktop and mobile visual evidence, updated delivery documentation, one gated push, and the Day 5 handoff.
 
-- [ ] **Step 1: Run every automated quality check before rebuilding**
+- [x] **Step 1: Run every automated quality check before rebuilding**
 
 Run:
 
@@ -5820,7 +5820,7 @@ cd ../web && npm run lint && npx tsc --noEmit && npm run test:e2e && npm run bui
 
 Expected: every command exits 0. Do not rebuild or touch live data on a red suite.
 
-- [ ] **Step 2: Rebuild the complete local stack and confirm migration `0006`**
+- [x] **Step 2: Rebuild the complete local stack and confirm migration `0006`**
 
 Run:
 
@@ -5834,7 +5834,7 @@ docker compose exec -T postgres psql -U tailor -d tailor \
 
 Expected: postgres is healthy; Redis, API, worker, and web are up; worker logs `worker ready`; migration version is `0006`.
 
-- [ ] **Step 3: Verify the existing live job survived the status migration**
+- [x] **Step 3: Verify the existing live job survived the status migration**
 
 Run:
 
@@ -5847,11 +5847,11 @@ curl -fsS http://localhost:8000/jobs/f4e453ba-8e2c-4495-965b-3a48af982a2c/review
 
 Expected: board `status` is `drafted`, `run_status` is `completed`, `current_stage` is null, the latest resume is version 1 with a working PDF, both current draft answers are version 1, all 13 citations remain present, and every resume evidence entry returned by the review endpoint has `verified: true`.
 
-- [ ] **Step 4: Exercise the board like a user**
+- [x] **Step 4: Exercise the board like a user**
 
 Open `http://localhost:3000` in a real browser at 1440x1000. Confirm the three existing jobs render in the correct board columns, the live Cortex Labs card opens the job dossier, and changing its application stage from `Drafted` to `In review` moves it without a refresh. Do not create or run a new application because the current `master.md` is temporary and another real pipeline call would spend credit without testing a Day 4-specific boundary.
 
-- [ ] **Step 5: Save one substantive, truthful answer edit through the UI**
+- [x] **Step 5: Save one substantive, truthful answer edit through the UI**
 
 In the second live answer, replace the accepted answer with exactly:
 
@@ -5863,7 +5863,7 @@ Before saving, confirm the UI reports fewer than 600 characters. Save once. Expe
 
 If extraction returns `complete`, confirm the visible memory accurately captures the reusable change, such as leading with the lesson or ending the anecdote with a broader takeaway. If it returns `skipped`, inspect the worker event and prompt response because this edit is deliberately substantive and should normally be reusable. If it returns `failed`, use the visible retry once; a repeated failure is a blocker to record rather than hide.
 
-- [ ] **Step 6: Verify the real edit, memory, vector, and cost event in Postgres**
+- [x] **Step 6: Verify the real edit, memory, vector, and cost event in Postgres**
 
 Run:
 
@@ -5896,7 +5896,7 @@ limit 1;
 
 Expected for a completed extraction: positive edit distance, `memory_status = complete`, one of the three approved memory types, a useful standalone content string, `embedding_dims = 1024`, and one `memory.extracted` event with token counts and duration. A skipped extraction has `memory_status = skipped`, no memory row, and a `memory.skipped` event. The accepted edit must exist in every outcome.
 
-- [ ] **Step 7: Take and inspect final desktop and mobile screenshots**
+- [x] **Step 7: Take and inspect final desktop and mobile screenshots**
 
 Use Playwright or the browser tool to capture `/` and `/jobs/f4e453ba-8e2c-4495-965b-3a48af982a2c` at 1440x1000 and 390x844. Store temporary screenshots outside the repository, for example under `/tmp/tailor-day4-visuals/`.
 
@@ -5909,7 +5909,7 @@ Be strict:
 
 Fix every obvious visual defect, rerun `npm run lint`, `npx tsc --noEmit`, and the affected Playwright spec, then retake the screenshot. Do not defer a clearly broken UI to polish day.
 
-- [ ] **Step 8: Update README and write the Day 5 startup note**
+- [x] **Step 8: Update README and write the Day 5 startup note**
 
 Update `README.md` status to Day 4 of 7 and state, in one physical paragraph, that Tailor now has a responsive seven-stage pipeline, separates application status from worker lifecycle, preserves generated versions, exposes grounded review artifacts, saves accepted answer edits, measures edit distance, and extracts visible typed memories asynchronously. State clearly that memory retrieval into future drafts and MCP remain Day 5.
 
@@ -5924,7 +5924,7 @@ Create `docs/notes/day5-startup.md` in the same structure as the Day 4 note:
 
 Append only genuinely deferred, non-blocking findings to `docs/notes/backlog.md`. Do not action existing backlog entries out of turn and do not modify a generated changelog.
 
-- [ ] **Step 9: Commit all close-out documentation and confirm a clean tree**
+- [x] **Step 9: Commit all close-out documentation and confirm a clean tree**
 
 Run:
 

@@ -56,7 +56,7 @@ export function ResumeReview({
       </p>
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,0.55fr)]">
-        <div className="grid gap-8">
+        <div className="grid content-start gap-8">
           {resume.plan.roles.map((role) => (
             <PlanSection
               key={`${role.org}-${role.title}`}

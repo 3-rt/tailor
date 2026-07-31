@@ -113,7 +113,9 @@ export function ResearchBriefView({
         </div>
       ) : (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(16rem,0.5fr)]">
-          <div className="grid gap-5 text-sm leading-7">
+          {/* content-start stops these rows from distributing down a row stretched by a long
+              source list, which otherwise opens dead gaps between the paragraphs. */}
+          <div className="grid content-start gap-5 text-sm leading-7">
             <p>{brief.summary}</p>
             {brief.product && (
               <div>
