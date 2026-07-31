@@ -258,6 +258,30 @@ def test_edit_links_an_immutable_diff_to_one_extracted_memory(session):
     assert memory.active is True
 
 
+def test_artifacts_record_the_memories_they_were_generated_under(session):
+    from app.models import Draft, Job, ResumeVersion
+
+    job = Job(status="saved", source_kind="text", source_value="jd")
+    session.add(job)
+    session.flush()
+
+    draft = Draft(job_id=job.id, question="Why us?", answer="Because.")
+    resume = ResumeVersion(job_id=job.id, tex="\\documentclass{article}")
+    session.add_all([draft, resume])
+    session.flush()
+    session.expire_all()
+
+    assert session.get(Draft, draft.id).applied_memory_ids == []
+    assert session.get(ResumeVersion, resume.id).applied_memory_ids == []
+
+    draft.applied_memory_ids = ["4f1a0e1c-0000-4000-8000-000000000001"]
+    session.flush()
+    session.expire_all()
+    assert session.get(Draft, draft.id).applied_memory_ids == [
+        "4f1a0e1c-0000-4000-8000-000000000001"
+    ]
+
+
 def test_duplicate_draft_version_is_rejected(session):
     job = Job(status="drafted", source_kind="text", source_value="jd")
     session.add(job)
