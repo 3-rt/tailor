@@ -4,9 +4,13 @@
 
 ## How Basil wants Day 5 run
 
-Day 4 is merged and closed out. Start from `main`, use the writing-plans workflow to write the Day 5 implementation plan just in time, get Basil's approval, then execute that approved plan with its review checkpoints. Do not rerun Day 4.
+**The Day 5 plan is written and approved. Do not write another one.** It is `docs/plans/2026-08-01-day5-memory-retrieval-and-mcp.md`, approved by Basil on 2026-07-31, and it carries every constraint it needs. Execute it task by task with the subagent-driven-development skill (a fresh subagent per task with a review between each), or executing-plans if you prefer batches with checkpoints. Do not rerun Day 4, and do not re-read the background docs to plan again; the plan is the instruction.
+
+Work on a branch named `day5-memory-retrieval-and-mcp`. The plan's final task ends the day with `git push no-mistakes day5-memory-retrieval-and-mcp` and assumes that name.
 
 Day 5 is the memory retrieval and MCP day. Preserve the verified-only grounding boundary, the four-stage pipeline, and the Day 4 separation between application status and worker lifecycle.
+
+The five judgement calls the plan made are approved as written: memories are instructions and never citable evidence; retrieval is scope-prefiltered top-k with no similarity floor; attribution lives on the artifact row; MCP is streamable HTTP mounted on the existing FastAPI app behind an optional `MCP_TOKEN`; and `resume_variants` is deferred while `profile_facts` is the cut line if the day runs long.
 
 ## Where things stand
 
@@ -43,13 +47,13 @@ The library still holds 31 verified `master.md` entries and 88 unverified GitHub
 - Retrieve active memories into the tailor and draft prompts, closing the preference loop Day 4 only opened.
 - Build the MCP server and its tools.
 - Finish flow polish left open by Day 4.
-- Revisit resume variants and the attach-a-saved-resume mode only if the Day 5 plan identifies them as required for the run-start flow. Do not pull them into Day 4 close-out.
+- Revisit resume variants and the attach-a-saved-resume mode only if the Day 5 plan identifies them as required for the run-start flow. The plan considered them and deferred them: they need an import path, a run-mode selector, and a graph branch that skips the tailor stage, which is most of a day on its own. The plan records this in `docs/notes/backlog.md` instead.
 
 ## What remains out of scope
 
-Do not implement Day 5 from this note; its detailed plan must be written and approved just in time. Evals, judge calibration, retrieval evals, Langfuse, and CI eval gates remain Day 6. AWS or Railway deployment, Gmail, scheduling, auto-apply, and the demo remain Day 7. Deferred non-blocking findings live in `docs/notes/backlog.md`; four new ones were added on Day 4.
+Implement Day 5 from the approved plan rather than from this note; this note only routes you to it. Evals, judge calibration, retrieval evals, Langfuse, and CI eval gates remain Day 6. AWS or Railway deployment, Gmail, scheduling, auto-apply, and the demo remain Day 7. Deferred non-blocking findings live in `docs/notes/backlog.md`; four new ones were added on Day 4.
 
 ## Basil's action items
 
-1. Read the extracted memory above and deactivate it in the review ledger if it does not match how you actually want future answers written. It is display-only until Day 5 wires retrieval, so this is the cheap moment to correct it.
+1. Read the extracted memory above and deactivate it in the review ledger if it does not match how you actually want future answers written. Day 5 wires retrieval, so from the moment Task 3 lands this memory starts shaping every generated answer. Correcting it before execution starts is cheaper than reading it back out of a resume later.
 2. Optional, unchanged from Day 4: the 88 GitHub entries remain unverified and are correctly excluded from generation. Verify any you want cited with `python -m app.cli verify --id <id>`. This is not a Day 5 blocker.
