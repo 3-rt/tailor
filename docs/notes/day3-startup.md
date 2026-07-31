@@ -4,7 +4,7 @@
 
 ## The Day 3 plan exists and is approved
 
-`docs/plans/2026-07-30-day3-grounded-generation.md`, approved by Basil on 2026-07-30, has been executed through its close-out checks. Its unchecked no-mistakes gate and post-gate handoff steps are all that remain. Do not rerun completed implementation steps.
+`docs/plans/2026-07-30-day3-grounded-generation.md`, approved by Basil on 2026-07-30, is complete, including its no-mistakes gate and post-gate handoff. `docs/notes/day4-startup.md` owns the final gate outcome and Day 4 prerequisites. Do not rerun Day 3.
 
 Do not re-plan, do not re-brainstorm, and do not ask for approval again.
 
@@ -16,11 +16,11 @@ Do not re-plan, do not re-brainstorm, and do not ask for approval again.
 
 ## How Basil wants Day 3 run
 
-The task-by-task implementation is complete. Preserve the single no-mistakes gate, record its outcome in `docs/notes/day4-startup.md`, and stop without beginning Day 4.
+Day 3 is complete. Do not begin Day 4 from this note; follow the prerequisites in `docs/notes/day4-startup.md`.
 
 ## Where things stand
 
-Day 3 implementation is complete on `day3-grounded-generation`. The current product status and common local usage are in `README.md`; the checked plan boxes are the execution record, and the next unchecked step is the no-mistakes gate.
+Day 3 implementation and close-out are complete on `day3-grounded-generation`. The current product status and common local usage are in `README.md`; the checked plan boxes are the execution record.
 
 Environment is configured and was re-verified on 2026-07-30: `.env` holds working Anthropic, Voyage and GitHub credentials, `core.hooksPath` points at `.githooks`, the `no-mistakes` remote is set, and Docker has roughly 34GB free after a prune that reclaimed 10.76GB (images and build cache only; all `pgdata` volumes were preserved). The Compose stack was left running.
 
