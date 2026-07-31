@@ -3958,7 +3958,7 @@ git commit -m "feat: establish the application workbench shell"
 - Consumes: `GET/POST /jobs`, `POST /jobs/{id}/run`, `PATCH /jobs/{id}/status`, `JobSummary`, and `BOARD_STATUSES`.
 - Produces: an explicit create-then-run intake, seven grouped columns, optimistic manual status movement, active-run polling, mobile status filtering, and `/runs -> /`.
 
-- [ ] **Step 1: Write failing board and intake E2E tests**
+- [x] **Step 1: Write failing board and intake E2E tests**
 
 Create `web/e2e/pipeline.spec.ts`:
 
@@ -4062,7 +4062,7 @@ if (path.endsWith("/status") && request.method() === "PATCH") {
 
 Reset `jobs = structuredClone(JOBS)` inside each `mockApi` call, and return `jobs` from the GET handler.
 
-- [ ] **Step 2: Run the board tests to verify they fail**
+- [x] **Step 2: Run the board tests to verify they fail**
 
 Run:
 
@@ -4072,7 +4072,7 @@ cd web && npx playwright test e2e/pipeline.spec.ts
 
 Expected: all tests fail because only the temporary heading exists.
 
-- [ ] **Step 3: Build the inline intake**
+- [x] **Step 3: Build the inline intake**
 
 Create `web/src/components/job-intake.tsx`:
 
@@ -4170,7 +4170,7 @@ export function JobIntake({
 }
 ```
 
-- [ ] **Step 4: Build the application card**
+- [x] **Step 4: Build the application card**
 
 Create `web/src/components/job-card.tsx`:
 
@@ -4260,7 +4260,7 @@ export function JobCard({
 }
 ```
 
-- [ ] **Step 5: Build the adaptive board**
+- [x] **Step 5: Build the adaptive board**
 
 Create `web/src/components/pipeline-board.tsx`:
 
@@ -4472,7 +4472,7 @@ function BoardColumn({
 }
 ```
 
-- [ ] **Step 6: Wire routes**
+- [x] **Step 6: Wire routes**
 
 Replace `web/src/app/page.tsx`:
 
@@ -4494,7 +4494,7 @@ export default function RunsPage() {
 }
 ```
 
-- [ ] **Step 7: Run the board E2E and static checks**
+- [x] **Step 7: Run the board E2E and static checks**
 
 Run:
 
@@ -4506,7 +4506,7 @@ npx tsc --noEmit
 
 Expected: all commands pass.
 
-- [ ] **Step 8: Inspect desktop and mobile screenshots**
+- [x] **Step 8: Inspect desktop and mobile screenshots**
 
 Run:
 
@@ -4516,7 +4516,7 @@ cd web && npx playwright test e2e/pipeline.spec.ts --headed
 
 At 1440x1000 confirm the seven columns are readable with intentional horizontal overflow, cards align to column rules without equal-height filler, the intake expands in document flow, and no copy clips. At 390x844 confirm there is one status filter, one full-width card list, 44px controls, no horizontal page scroll, and the header remains compact. Fix any visible defect before proceeding.
 
-- [ ] **Step 9: Run the task boundary checks**
+- [x] **Step 9: Run the task boundary checks**
 
 Run:
 
@@ -4527,7 +4527,7 @@ cd ../web && npm run lint && npx tsc --noEmit
 
 Expected: all commands pass.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add web/src/components/job-intake.tsx web/src/components/job-card.tsx web/src/components/pipeline-board.tsx web/src/app/page.tsx web/src/app/runs/page.tsx web/e2e/mock-api.ts web/e2e/pipeline.spec.ts docs/plans/2026-07-31-day4-dashboard-review.md
