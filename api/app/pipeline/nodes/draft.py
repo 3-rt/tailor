@@ -5,6 +5,12 @@ from app.library.search import (
     format_search_results,
     search_library,
 )
+from app.memory.retrieve import (
+    DRAFT_K,
+    RetrievedMemory,
+    format_memories,
+    retrieve_memories,
+)
 from app.models import Draft
 from app.pipeline.deps import NodeDeps
 from app.pipeline.events import Usage
@@ -28,6 +34,7 @@ Library entries you may cite. Each starts with the id to cite it by:
 ---
 {entries}
 ---
+{memories}
 
 Produce:
 - answer: the answer in Basil's own first person voice, plain prose, no headings and no preamble.
@@ -47,6 +54,18 @@ Previous drafted answer and citations:
 {previous}
 
 Keep the claims that were cited, drop the least important material, and do not add new claims."""
+
+# Deliberately separated from the library entries and labelled as instruction rather than source.
+# Memories carry no entry id, so a model that tries to cite one produces an id `_resolve` cannot
+# match and the claim lands in unsupported_claims. The wording states the rule the structure already
+# enforces.
+MEMORY_BLOCK = """
+What Basil has taught you by editing past answers. These are instructions about how to write, not evidence:
+---
+{memories}
+---
+Apply the ones that fit this question. A memory is never a source: it can never be cited, and it can never license a claim the library above does not support.
+"""
 
 
 def _limits(question: Question) -> list[tuple[int, str]]:
@@ -120,6 +139,7 @@ def _draft_one(
     deps: NodeDeps,
     question: Question,
     results: list[SearchResult],
+    memories: list[RetrievedMemory],
     parsed,
     brief,
 ) -> tuple[Answer, Usage]:
@@ -145,6 +165,9 @@ def _draft_one(
         if limits
         else "",
         entries=format_search_results(results),
+        memories=MEMORY_BLOCK.format(memories=format_memories(memories))
+        if memories
+        else "",
     )
 
     drafted, usage = extract(
@@ -222,6 +245,7 @@ def draft_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
 
     total = Usage.zero()
     answers: list[Answer] = []
+    applied: list[list[str]] = []
     try:
         for question in state.parsed.questions:
             results = search_library(
@@ -231,15 +255,25 @@ def draft_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
                 k=RETRIEVAL_K,
                 verified_only=True,
             )
+            memories = retrieve_memories(
+                session,
+                embedder,
+                f"{state.parsed.role} {question.text}",
+                company=state.parsed.company,
+                role=state.parsed.role,
+                k=DRAFT_K,
+            )
             answer, usage = _draft_one(
                 deps,
                 question,
                 results,
+                memories,
                 state.parsed,
                 state.brief,
             )
             total = total + usage
             answers.append(answer)
+            applied.append([memory.memory_id for memory in memories])
     except Exception as exc:  # noqa: BLE001
         # Deliberately blind, matching the other nodes. Spend already billed on earlier questions is
         # kept: those calls happened whether or not a later one failed.
@@ -247,7 +281,7 @@ def draft_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
             update={"failed_node": "draft", "error": str(exc)}
         ), total + usage_of(exc)
 
-    for answer in answers:
+    for answer, memory_ids in zip(answers, applied, strict=True):
         # Each question carries its own lineage, so re-running the draft stage appends a new version
         # per question rather than replacing what the reviewer already read.
         version = next_version(
@@ -269,6 +303,7 @@ def draft_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
                 ],
                 unsupported_claims=answer.unsupported_claims,
                 over_limit=answer.over_limit,
+                applied_memory_ids=memory_ids,
             )
         )
     session.flush()
