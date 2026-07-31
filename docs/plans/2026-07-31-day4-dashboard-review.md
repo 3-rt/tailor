@@ -4551,7 +4551,7 @@ git commit -m "feat: add responsive application kanban"
 - Consumes: `GET /jobs/{id}/review`, `PATCH /jobs/{id}/status`, `PATCH /jobs/{id}/brief`, `POST /jobs/{id}/rerun`, PDF and `.tex` endpoints.
 - Produces: a responsive job dossier with four-stage run state, explicit dependency-aware re-run confirmation, editable research, full resume plan, PDF/fallback access, and verified evidence annotations.
 
-- [ ] **Step 1: Write failing read-only review tests**
+- [x] **Step 1: Write failing read-only review tests**
 
 Create `web/e2e/review.spec.ts`:
 
@@ -4663,7 +4663,7 @@ if (
 }
 ```
 
-- [ ] **Step 2: Run the review tests to verify they fail**
+- [x] **Step 2: Run the review tests to verify they fail**
 
 Run:
 
@@ -4673,7 +4673,7 @@ cd web && npx playwright test e2e/review.spec.ts
 
 Expected: navigation returns 404 because the dynamic job route does not exist.
 
-- [ ] **Step 3: Add the Next.js 16 dynamic route**
+- [x] **Step 3: Add the Next.js 16 dynamic route**
 
 Create `web/src/app/jobs/[id]/page.tsx`:
 
@@ -4690,7 +4690,7 @@ export default async function JobPage({
 }
 ```
 
-- [ ] **Step 4: Build the stage rail with inline rerun confirmation**
+- [x] **Step 4: Build the stage rail with inline rerun confirmation**
 
 Create `web/src/components/review/stage-rail.tsx`:
 
@@ -4797,7 +4797,7 @@ export function StageRail({
 }
 ```
 
-- [ ] **Step 5: Build the editable research brief**
+- [x] **Step 5: Build the editable research brief**
 
 Create `web/src/components/review/research-brief.tsx`:
 
@@ -4961,7 +4961,7 @@ export function ResearchBriefView({
 }
 ```
 
-- [ ] **Step 6: Build the resume and source review**
+- [x] **Step 6: Build the resume and source review**
 
 Create `web/src/components/review/resume-review.tsx`:
 
@@ -5113,7 +5113,7 @@ function Evidence({ source }: { source: SourceEvidence }) {
 }
 ```
 
-- [ ] **Step 7: Compose the job dossier**
+- [x] **Step 7: Compose the job dossier**
 
 Create `web/src/components/review/job-review.tsx`:
 
@@ -5280,7 +5280,7 @@ export function JobReview({ jobId }: { jobId: string }) {
 }
 ```
 
-- [ ] **Step 8: Run the review tests and static checks**
+- [x] **Step 8: Run the review tests and static checks**
 
 Run:
 
@@ -5292,11 +5292,11 @@ npx tsc --noEmit
 
 Expected: all commands pass.
 
-- [ ] **Step 9: Visually inspect the evidence layout**
+- [x] **Step 9: Visually inspect the evidence layout**
 
 Run the review spec headed at 1440x1000 and 390x844. Confirm the dossier reads top to bottom as job, pipeline, research, resume, answers; verified evidence is adjacent to the content it supports; long source refs wrap rather than overflow; the rerun warning is unmissable; and mobile preserves every action. Fix visible defects before proceeding.
 
-- [ ] **Step 10: Run the task boundary checks**
+- [x] **Step 10: Run the task boundary checks**
 
 Run:
 
@@ -5307,7 +5307,7 @@ cd ../web && npm run lint && npx tsc --noEmit
 
 Expected: all commands pass.
 
-- [ ] **Step 11: Commit**
+- [x] **Step 11: Commit**
 
 ```bash
 git add web/src/app/jobs web/src/components/review web/e2e/review.spec.ts web/e2e/mock-api.ts docs/plans/2026-07-31-day4-dashboard-review.md

@@ -131,6 +131,7 @@ function json(route: Route, body: unknown, status = 200) {
 export async function mockApi(page: Page) {
   // Each test gets its own copy, so a mutation in one spec cannot leak into the next.
   let jobs = structuredClone(JOBS);
+  let review = structuredClone(REVIEW);
 
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -161,17 +162,42 @@ export async function mockApi(page: Page) {
       );
       return json(route, { id, queued: true }, 202);
     }
+    if (path === `/jobs/${JOB_ID}/brief` && request.method() === "PATCH") {
+      const brief = JSON.parse(request.postData() ?? "{}");
+      review = { ...review, brief };
+      return json(route, brief);
+    }
+    if (path === `/jobs/${JOB_ID}/rerun` && request.method() === "POST") {
+      const stage = JSON.parse(request.postData() ?? "{}").stage;
+      review = {
+        ...review,
+        job: {
+          ...review.job,
+          run_status: "queued",
+          current_stage: null,
+        },
+      };
+      return json(
+        route,
+        { id: JOB_ID, queued: true, stage, invalidated: [stage] },
+        202,
+      );
+    }
     if (path.endsWith("/status") && request.method() === "PATCH") {
       const id = path.split("/")[2];
       const status = JSON.parse(request.postData() ?? "{}").status;
       jobs = jobs.map((job) => (job.id === id ? { ...job, status } : job));
+      if (id === JOB_ID) {
+        review = { ...review, job: { ...review.job, status } };
+        return json(route, review.job);
+      }
       return json(
         route,
         jobs.find((job) => job.id === id),
       );
     }
     if (path === `/jobs/${JOB_ID}/review`) {
-      return json(route, REVIEW);
+      return json(route, review);
     }
     if (path === "/memories") return json(route, MEMORIES);
     return json(route, { detail: `unmocked ${request.method()} ${path}` }, 500);
