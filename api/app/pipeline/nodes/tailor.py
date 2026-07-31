@@ -78,7 +78,7 @@ _NUMBER = re.compile(
     r"(?:(?P<prefix>"
     r"at\s+least|at\s+most|more\s+than|greater\s+than|less\s+than|up\s+to|"
     r"roughly|approximately|approximate|approx\.?|about|around|nearly|almost|over|under|"
-    r"[~\u2248<>\u2264\u2265]"
+    r">=|<=|[~\u2248<>\u2264\u2265]"
     r")\s*)?"
     r"(?<![\w])(?P<number>\d[\d,]*(?:\.\d+)?)"
     r"(?P<suffix>[+%]|[kKmMbBxX])?(?![\w])",
@@ -132,9 +132,9 @@ _APPROXIMATE = {
     "~",
     "\u2248",
 }
-_LOWER_INCLUSIVE = {"at least", "\u2265"}
+_LOWER_INCLUSIVE = {"at least", ">=", "\u2265"}
 _LOWER_EXCLUSIVE = {"greater than", "more than", "over", ">"}
-_UPPER_INCLUSIVE = {"at most", "up to", "\u2264"}
+_UPPER_INCLUSIVE = {"at most", "up to", "<=", "\u2264"}
 _UPPER_EXCLUSIVE = {"less than", "under", "<"}
 _BELOW_APPROXIMATE = {"almost", "nearly"}
 _CLAIM_RELATIONS = {
@@ -173,6 +173,7 @@ class _NumericClaim:
     modifiers: frozenset[str]
     relation: str | None
     owners: frozenset[str]
+    context: tuple[str, ...]
 
 
 def _query(parsed: ParsedJD) -> str:
@@ -292,7 +293,7 @@ def _subject_before(text: str, start: int) -> str | None:
 def _claim_before(
     text: str,
     start: int,
-) -> tuple[str | None, frozenset[str]]:
+) -> tuple[str | None, frozenset[str], tuple[str, ...]]:
     head = text[:start]
     boundary = max(
         (head.rfind(character) for character in "\n.!?;:,"),
@@ -306,7 +307,7 @@ def _claim_before(
         token for token in tokens if token not in _CONTEXT_STOPS
     ]
     if not meaningful:
-        return None, frozenset()
+        return None, frozenset(), ()
 
     relation = (
         meaningful[-1]
@@ -323,7 +324,7 @@ def _claim_before(
         default=-1,
     )
     owners = owner_tokens[previous_relation + 1 :][-3:]
-    return relation, frozenset(owners)
+    return relation, frozenset(owners), tuple(meaningful)
 
 
 def _qualifier(match: re.Match[str]) -> str:
@@ -361,7 +362,7 @@ def _numeric_claims(text: str) -> list[_NumericClaim]:
         subject, modifiers = _context_after(text, match.end())
         if subject is None:
             subject = _subject_before(text, match.start())
-        relation, owners = _claim_before(text, match.start())
+        relation, owners, context = _claim_before(text, match.start())
         claims.append(
             _NumericClaim(
                 value=value,
@@ -370,9 +371,23 @@ def _numeric_claims(text: str) -> list[_NumericClaim]:
                 modifiers=modifiers,
                 relation=relation,
                 owners=owners,
+                context=context,
             )
         )
     return claims
+
+
+def _supports_claim_context(
+    source: _NumericClaim,
+    candidate: _NumericClaim,
+) -> bool:
+    if source.relation is None or candidate.relation is None:
+        return source.context == candidate.context
+    return (
+        source.relation == candidate.relation
+        and candidate.owners <= source.owners
+        and (not source.owners or bool(candidate.owners))
+    )
 
 
 def _supports_numeric_claim(
@@ -384,9 +399,7 @@ def _supports_numeric_claim(
         and source.qualifier == candidate.qualifier
         and source.subject == candidate.subject
         and candidate.modifiers <= source.modifiers
-        and source.relation == candidate.relation
-        and candidate.owners <= source.owners
-        and (not source.owners or bool(candidate.owners))
+        and _supports_claim_context(source, candidate)
     )
 
 

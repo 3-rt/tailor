@@ -35,6 +35,7 @@ BMO = """## Experience
 *(Update: BMO end date changed to "Present".)*
 
 Built 3 automated detection pipelines over database query logs, correlated 12 security events, and tagged roughly 800 databases with a config-as-code playbook. Pipeline flagged 17 operational events. Processed approximate 500 requests. Flagged greater than 20 alerts.
+Pipeline monitored 19 runtime events. Policy capped 11 retries. Processed >=600 jobs. Allowed <=4 retries.
 """
 SKILLS = """## Skills
 - **Languages:** TypeScript, Python, C\\#
@@ -542,6 +543,8 @@ def test_tailor_node_drops_a_number_moved_to_an_unrelated_owner(
     [
         ("Processed approximate 500 requests", "approximate"),
         ("Flagged greater than 20 alerts", "lower-exclusive"),
+        ("Processed >=600 jobs", "lower-inclusive"),
+        ("Allowed <=4 retries", "upper-inclusive"),
         ("Reached ≈0.72 test R2", "approximate"),
         ("Processed >1 database", "lower-exclusive"),
         ("Maintained ≥99.9% uptime", "lower-inclusive"),
@@ -576,6 +579,29 @@ def test_tailor_node_drops_a_number_that_loses_a_word_qualifier(
     assert "numeric claims" in state.error
 
 
+@pytest.mark.parametrize(
+    "role_bullet",
+    [
+        "Processed 600 jobs",
+        "Allowed 4 retries",
+    ],
+)
+def test_tailor_node_drops_a_number_that_loses_an_ascii_bound(
+    session,
+    tmp_path,
+    patched,
+    role_bullet,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](_plan(ids, role_bullet=role_bullet))
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node == "tailor"
+    assert "numeric claims" in state.error
+
+
 def test_tailor_node_drops_a_number_with_an_incompatible_relation(
     session,
     tmp_path,
@@ -594,6 +620,51 @@ def test_tailor_node_drops_a_number_with_an_incompatible_relation(
 
     assert state.failed_node == "tailor"
     assert "numeric claims" in state.error
+
+
+@pytest.mark.parametrize(
+    "role_bullet",
+    [
+        "Monitored 19 runtime events",
+        "Capped 11 retries",
+    ],
+)
+def test_tailor_node_drops_an_unknown_relation_that_loses_its_owner(
+    session,
+    tmp_path,
+    patched,
+    role_bullet,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](_plan(ids, role_bullet=role_bullet))
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node == "tailor"
+    assert "numeric claims" in state.error
+
+
+@pytest.mark.parametrize(
+    "role_bullet",
+    [
+        "Pipeline monitored 19 runtime events",
+        "Policy capped 11 retries",
+    ],
+)
+def test_tailor_node_keeps_unknown_relations_with_complete_context(
+    session,
+    tmp_path,
+    patched,
+    role_bullet,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](_plan(ids, role_bullet=role_bullet))
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node is None
 
 
 def test_tailor_node_drops_a_number_that_loses_its_owner(
