@@ -43,8 +43,13 @@ def _job_or_404(session: Session, job_id: uuid.UUID) -> Job:
     return job
 
 
-def _draft_or_404(session: Session, draft_id: uuid.UUID) -> Draft:
-    draft = session.get(Draft, draft_id)
+def _draft_or_404(
+    session: Session,
+    draft_id: uuid.UUID,
+    *,
+    with_for_update: bool = False,
+) -> Draft:
+    draft = session.get(Draft, draft_id, with_for_update=with_for_update)
     if draft is None:
         raise HTTPException(status_code=404, detail="draft not found")
     return draft
@@ -131,7 +136,7 @@ def save_edit(
     The edit is authoritative user input and commits before anything is queued, so a memory queue
     that is down loses the learning rather than the answer.
     """
-    draft = _draft_or_404(session, draft_id)
+    draft = _draft_or_404(session, draft_id, with_for_update=True)
     current = latest_edit(session, draft.id)
     current_text = (
         current.after_text if current is not None else draft.answer

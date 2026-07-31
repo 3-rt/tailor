@@ -1,9 +1,13 @@
 import uuid
+from threading import Event as ThreadEvent, Thread, current_thread
 
-from sqlalchemy import select
+from fastapi import HTTPException
+from sqlalchemy import event, select
+from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
 from app.models import Draft, Edit, Event, Job, LibraryEntry, Memory, ResumeVersion
+from app.routes import review
 
 
 def _job_and_draft(session) -> tuple[Job, Draft]:
@@ -309,6 +313,81 @@ def test_edit_rejects_a_stale_before_value(client, session):
 
     assert response.status_code == 409
     assert response.json()["detail"] == (
+        "answer changed since this editor loaded; refresh before saving"
+    )
+
+
+def test_concurrent_edit_saves_serialize_stale_answer_rejection(
+    session,
+    test_engine,
+    monkeypatch,
+):
+    _, draft = _job_and_draft(session)
+    session.commit()
+
+    first_ready = ThreadEvent()
+    release_first = ThreadEvent()
+    second_lock_attempted = ThreadEvent()
+    outcomes = {}
+
+    def pause_first_save(*args, **kwargs):
+        if not first_ready.is_set():
+            first_ready.set()
+            assert release_first.wait(timeout=5)
+
+    def observe_second_lock(
+        conn,
+        cursor,
+        statement,
+        parameters,
+        context,
+        executemany,
+    ):
+        if "FOR UPDATE" in statement and current_thread().name == "second-save":
+            second_lock_attempted.set()
+
+    def save(name, after_text):
+        maker = sessionmaker(bind=test_engine)
+        with maker() as concurrent_session:
+            try:
+                outcomes[name] = review.save_edit(
+                    draft.id,
+                    review.SaveEdit(
+                        before_text=draft.answer,
+                        after_text=after_text,
+                    ),
+                    concurrent_session,
+                    object(),
+                )
+            except HTTPException as exc:
+                outcomes[name] = exc
+
+    monkeypatch.setattr(review, "record_event", pause_first_save)
+    monkeypatch.setattr(review, "enqueue_raw", lambda *args: None)
+    event.listen(test_engine, "before_cursor_execute", observe_second_lock)
+    first = Thread(target=save, args=("first", "First update."), name="first-save")
+    second = Thread(target=save, args=("second", "Second update."), name="second-save")
+
+    try:
+        first.start()
+        assert first_ready.wait(timeout=5)
+        second.start()
+        assert second_lock_attempted.wait(timeout=5)
+        assert second.is_alive()
+        release_first.set()
+        first.join(timeout=5)
+        second.join(timeout=5)
+    finally:
+        release_first.set()
+        first.join(timeout=5)
+        second.join(timeout=5)
+        event.remove(test_engine, "before_cursor_execute", observe_second_lock)
+
+    assert not first.is_alive()
+    assert not second.is_alive()
+    assert outcomes["first"]["after_text"] == "First update."
+    assert outcomes["second"].status_code == 409
+    assert outcomes["second"].detail == (
         "answer changed since this editor loaded; refresh before saving"
     )
 
