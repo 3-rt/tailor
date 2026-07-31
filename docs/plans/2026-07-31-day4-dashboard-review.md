@@ -1731,7 +1731,7 @@ git commit -m "feat: expose current grounded review state"
 - Consumes: `invalidate_from(job, stage)`, Redis enqueue, and the board/run constraints from Task 1.
 - Produces: `BOARD_STATUSES`, `ACTIVE_RUN_STATUSES`, `queue_job(session, redis, job)`, `PATCH /jobs/{id}/status`, and `POST /jobs/{id}/rerun`.
 
-- [ ] **Step 1: Write failing mutation tests**
+- [x] **Step 1: Write failing mutation tests**
 
 Add `import uuid` to `api/tests/test_jobs_api.py`. Add this helper above the tests:
 
@@ -1887,7 +1887,7 @@ def test_rerun_draft_invalidates_answers_and_queues_the_suffix(
 
 Add validation tests for an unknown board status, unknown stage, missing stage prerequisite, unknown job, and any mutation while `run_status` is `queued` or `running`.
 
-- [ ] **Step 2: Run the mutation tests to verify they fail**
+- [x] **Step 2: Run the mutation tests to verify they fail**
 
 Run:
 
@@ -1897,7 +1897,7 @@ cd api && uv run pytest tests/test_jobs_api.py -q
 
 Expected: status and rerun endpoints return 405 or 404, and `/run` does not persist `run_status`.
 
-- [ ] **Step 3: Create the job transition service**
+- [x] **Step 3: Create the job transition service**
 
 Create `api/app/jobs.py`:
 
@@ -1972,7 +1972,7 @@ def move_job(
     session.commit()
 ```
 
-- [ ] **Step 4: Encode and decode tagged work items**
+- [x] **Step 4: Encode and decode tagged work items**
 
 In `api/app/queue.py`, add:
 
@@ -2013,7 +2013,7 @@ def enqueue_raw(redis_client, raw: str) -> None:
 
 `dequeue` continues returning the raw string because acknowledgement must remove the byte-identical item from the processing list. Task 5 will dispatch `decode_work(raw).kind`.
 
-- [ ] **Step 5: Add request models and routes**
+- [x] **Step 5: Add request models and routes**
 
 In `api/app/routes/jobs.py`, add:
 
@@ -2147,7 +2147,7 @@ INVALIDATED_STAGES = {
 
 Define that constant in `pipeline/rerun.py` and return `INVALIDATED_STAGES[body.stage]`. Do not keep both forms.
 
-- [ ] **Step 6: Run the focused mutation tests**
+- [x] **Step 6: Run the focused mutation tests**
 
 Run:
 
@@ -2157,7 +2157,7 @@ cd api && uv run pytest tests/test_jobs_api.py tests/test_queue.py tests/test_re
 
 Expected: all focused tests pass.
 
-- [ ] **Step 7: Run the task boundary checks**
+- [x] **Step 7: Run the task boundary checks**
 
 Run:
 
@@ -2168,7 +2168,7 @@ cd ../web && npm run lint && npx tsc --noEmit
 
 Expected: all commands pass.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add api/app/jobs.py api/app/routes/jobs.py api/app/queue.py api/tests/test_jobs_api.py api/tests/test_queue.py docs/plans/2026-07-31-day4-dashboard-review.md

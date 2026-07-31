@@ -3,6 +3,7 @@ import redis as redis_lib
 from sqlalchemy import select
 
 from app import queue as queue_module
+from app.jobs import work_payload
 from app.library.embedder import FakeEmbedder
 from app.models import Event, Job
 from app.pipeline.deps import NodeDeps
@@ -11,8 +12,9 @@ from app.queue import (
     BLOCK_SECONDS,
     QUEUE_KEY,
     claim,
+    decode_work,
     dequeue,
-    enqueue,
+    enqueue_raw,
     get_redis,
     process_one,
     recover_orphans,
@@ -61,10 +63,10 @@ def _job(session, status="saved", run_status="queued", current_stage=None) -> Jo
     return job
 
 
-def test_enqueue_then_dequeue_round_trips():
+def test_enqueue_raw_then_dequeue_round_trips():
     redis = FakeRedis()
-    enqueue(redis, "job-1")
-    enqueue(redis, "job-2")
+    enqueue_raw(redis, "job-1")
+    enqueue_raw(redis, "job-2")
 
     assert dequeue(redis) == "job-1", "the queue must be FIFO"
     queue_module.acknowledge(redis, "job-1")
@@ -75,7 +77,7 @@ def test_enqueue_then_dequeue_round_trips():
 
 def test_dequeue_keeps_the_job_recoverable_until_acknowledged():
     redis = FakeRedis()
-    enqueue(redis, "job-1")
+    enqueue_raw(redis, "job-1")
 
     assert dequeue(redis) == "job-1"
     assert redis.lists[QUEUE_KEY] == []
@@ -86,9 +88,9 @@ def test_dequeue_keeps_the_job_recoverable_until_acknowledged():
     assert redis.lists[QUEUE_KEY] == ["job-1"]
 
 
-def test_enqueue_writes_to_the_shared_key():
+def test_enqueue_raw_writes_to_the_shared_key():
     redis = FakeRedis()
-    enqueue(redis, "job-1")
+    enqueue_raw(redis, "job-1")
     assert redis.lists[QUEUE_KEY] == ["job-1"]
 
 
@@ -205,7 +207,7 @@ def test_process_one_runs_the_pipeline_for_a_queued_job(session, monkeypatch):
     monkeypatch.setattr("app.queue.run_pipeline", fake_run)
     job = _job(session)
     redis = FakeRedis()
-    enqueue(redis, str(job.id))
+    enqueue_raw(redis, str(job.id))
 
     assert process_one(session, redis, object(), FakeEmbedder()) is True
     assert ran == [job.id]
@@ -223,7 +225,7 @@ def test_process_one_marks_the_job_failed_when_the_pipeline_raises(session, monk
     monkeypatch.setattr("app.queue.run_pipeline", boom)
     job = _job(session)
     redis = FakeRedis()
-    enqueue(redis, str(job.id))
+    enqueue_raw(redis, str(job.id))
 
     with pytest.raises(RuntimeError):
         process_one(session, redis, object(), FakeEmbedder())
@@ -251,7 +253,7 @@ def test_process_one_hands_the_nodes_a_complete_deps_object(session, monkeypatch
     monkeypatch.setattr("app.queue.run_pipeline", capture)
     job = _job(session)
     redis = FakeRedis()
-    enqueue(redis, str(job.id))
+    enqueue_raw(redis, str(job.id))
     embedder = FakeEmbedder()
 
     process_one(session, redis, object(), embedder)
@@ -262,3 +264,43 @@ def test_process_one_hands_the_nodes_a_complete_deps_object(session, monkeypatch
     assert deps.embedder is embedder
     assert deps.artifacts_dir is not None
     assert deps.require_retrieval() == (session, embedder, deps.artifacts_dir)
+
+
+def test_decode_work_reads_a_tagged_item():
+    item = decode_work('{"id":"job-1","kind":"memory"}')
+    assert (item.kind, item.id) == ("memory", "job-1")
+    assert item.raw == '{"id":"job-1","kind":"memory"}'
+
+
+def test_decode_work_accepts_a_pre_day_4_bare_job_id():
+    """Items queued before tagging existed are plain UUIDs and must still run the pipeline."""
+    item = decode_work("11111111-1111-1111-1111-111111111111")
+    assert (item.kind, item.id) == (
+        "pipeline",
+        "11111111-1111-1111-1111-111111111111",
+    )
+
+
+def test_decode_work_rejects_an_unknown_kind():
+    with pytest.raises(ValueError):
+        decode_work('{"id":"job-1","kind":"delete-everything"}')
+    with pytest.raises(ValueError):
+        decode_work("[1, 2]")
+
+
+def test_process_one_acknowledges_the_byte_identical_tagged_item(session, monkeypatch):
+    """The processing list is keyed by the raw string, so the decoded id must not be acked."""
+    monkeypatch.setattr(
+        "app.queue.run_pipeline",
+        lambda sess, job, deps: JobState(
+            job_id=str(job.id),
+            source_kind=job.source_kind,
+            source_value=job.source_value,
+        ),
+    )
+    job = _job(session)
+    redis = FakeRedis()
+    enqueue_raw(redis, work_payload("pipeline", str(job.id)))
+
+    assert process_one(session, redis, object(), FakeEmbedder()) is True
+    assert redis.lists[queue_module.PROCESSING_KEY] == []

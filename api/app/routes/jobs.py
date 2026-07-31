@@ -2,6 +2,7 @@ import json
 import time
 import uuid
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
@@ -11,8 +12,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
 from app.db import get_session, get_session_factory
+from app.jobs import ACTIVE_RUN_STATUSES, move_job, queue_job
 from app.models import Event, Job
-from app.queue import enqueue, get_redis
+from app.pipeline.events import record_event
+from app.pipeline.rerun import INVALIDATED_STAGES, invalidate_from
+from app.queue import get_redis
 from app.review import latest_drafts, latest_resume
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -31,6 +35,22 @@ class CreateJob(BaseModel):
         if not v.strip():
             raise ValueError("source must not be empty")
         return v.strip()
+
+
+class MoveJob(BaseModel):
+    status: Literal[
+        "saved",
+        "researched",
+        "drafted",
+        "in_review",
+        "ready",
+        "submitted",
+        "replied",
+    ]
+
+
+class RerunJob(BaseModel):
+    stage: Literal["ingest", "research", "tailor", "draft"]
 
 
 def _classify(source: str) -> str:
@@ -169,16 +189,82 @@ def get_resume_pdf(
 
 
 @router.post("/{job_id}/run", status_code=202)
-def run_job(job_id: uuid.UUID, session: Session = Depends(get_session), redis_client=Depends(get_redis)) -> dict:
+def run_job(
+    job_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    redis_client=Depends(get_redis),
+) -> dict:
     job = session.get(Job, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="job not found")
-    # Queuing is the only thing that makes a run claimable, so the lifecycle moves before the push.
-    job.run_status = "queued"
-    job.current_stage = None
-    session.commit()
-    enqueue(redis_client, str(job.id))
+    if job.run_status in ACTIVE_RUN_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail="job is already queued or running",
+        )
+    # A finished run would skip every satisfied checkpoint and rebuild nothing, so silently
+    # accepting it would look like work that never happened. Re-runs name their stage.
+    if job.run_status == "completed" and job.state.get("answers") is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="finished jobs require an explicit rerun stage",
+        )
+    queue_job(session, redis_client, job)
     return {"id": str(job.id), "queued": True}
+
+
+@router.patch("/{job_id}/status")
+def update_status(
+    job_id: uuid.UUID,
+    body: MoveJob,
+    session: Session = Depends(get_session),
+) -> dict:
+    job = session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    try:
+        move_job(session, job, body.status)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _job_dict(job)
+
+
+@router.post("/{job_id}/rerun", status_code=202)
+def rerun_job(
+    job_id: uuid.UUID,
+    body: RerunJob,
+    session: Session = Depends(get_session),
+    redis_client=Depends(get_redis),
+) -> dict:
+    """Invalidate one stage plus its dependents, then queue the rebuild of that suffix."""
+    job = session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    if job.run_status in ACTIVE_RUN_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail="job is already queued or running",
+        )
+    try:
+        invalidate_from(job, body.stage)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    session.commit()
+    queue_job(session, redis_client, job)
+    record_event(
+        session,
+        job.id,
+        "run.rerun_requested",
+        node=body.stage,
+        data={"invalidated": INVALIDATED_STAGES[body.stage]},
+    )
+    session.commit()
+    return {
+        "id": str(job.id),
+        "queued": True,
+        "stage": body.stage,
+        "invalidated": INVALIDATED_STAGES[body.stage],
+    }
 
 
 @router.get("/{job_id}/events")

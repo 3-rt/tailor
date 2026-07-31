@@ -1,4 +1,5 @@
 import json
+import uuid
 from types import SimpleNamespace
 
 from sqlalchemy import select
@@ -23,6 +24,45 @@ def _fake_pdf(out_dir, name="resume"):
     target = out_dir / f"{name}.pdf"
     target.write_bytes(b"%PDF-1.7 fake")
     return target
+
+
+def _complete_job(session) -> Job:
+    job = Job(
+        status="in_review",
+        run_status="completed",
+        source_kind="text",
+        source_value="jd",
+        state={
+            "job_id": "00000000-0000-0000-0000-000000000000",
+            "source_kind": "text",
+            "source_value": "jd",
+            "parsed": {
+                "company": "Acme",
+                "role": "Engineer",
+                "requirements": [],
+                "questions": [],
+            },
+            "brief": {
+                "summary": "Acme builds robots.",
+                "sources": ["https://example.com/acme"],
+            },
+            "plan": {
+                "rationale": "fit",
+                "roles": [],
+                "projects": [],
+                "skills": [],
+                "dropped": [],
+            },
+            "resume_pdf_path": "job/resume-v1.pdf",
+            "resume_compile_error": None,
+            "answers": [],
+            "failed_node": None,
+            "error": None,
+        },
+    )
+    session.add(job)
+    session.flush()
+    return job
 
 
 def test_create_job_from_pasted_text(client, session):
@@ -56,7 +96,9 @@ def test_run_enqueues_the_job(client, session):
     resp = client.post(f"/jobs/{job_id}/run")
 
     assert resp.status_code == 202
-    assert client.fake_redis.pushed == [("tailor:runs", job_id)]
+    assert client.fake_redis.pushed == [
+        ("tailor:runs", f'{{"id":"{job_id}","kind":"pipeline"}}')
+    ]
 
 
 def test_pasted_job_runs_through_worker_and_replays_progress(
@@ -460,3 +502,217 @@ def test_list_jobs_includes_board_and_run_summary(client, session):
     assert body["current_stage"] == "tailor"
     assert body["question_count"] == 2
     assert body["updated_at"] is not None
+
+
+def test_status_change_moves_the_board_card_and_records_an_event(
+    client,
+    session,
+):
+    job = Job(
+        status="drafted",
+        run_status="completed",
+        source_kind="text",
+        source_value="jd",
+    )
+    session.add(job)
+    session.commit()
+
+    response = client.patch(
+        f"/jobs/{job.id}/status",
+        json={"status": "in_review"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "in_review"
+    event = session.scalars(
+        select(Event)
+        .where(Event.job_id == job.id)
+        .order_by(Event.id.desc())
+    ).first()
+    assert event.type == "job.status_changed"
+    assert event.data == {
+        "from": "drafted",
+        "to": "in_review",
+        "actor": "human",
+    }
+
+
+def test_status_change_is_blocked_while_a_run_is_active(client, session):
+    job = Job(
+        status="researched",
+        run_status="running",
+        current_stage="tailor",
+        source_kind="text",
+        source_value="jd",
+    )
+    session.add(job)
+    session.commit()
+
+    response = client.patch(
+        f"/jobs/{job.id}/status",
+        json={"status": "ready"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "wait for the active run to finish before moving this job"
+    )
+
+
+def test_status_change_rejects_a_status_that_is_not_on_the_board(client, session):
+    job = Job(status="drafted", source_kind="text", source_value="jd")
+    session.add(job)
+    session.commit()
+
+    assert client.patch(
+        f"/jobs/{job.id}/status",
+        json={"status": "running"},
+    ).status_code == 422
+
+
+def test_status_change_404s_for_an_unknown_job(client):
+    assert client.patch(
+        "/jobs/11111111-1111-1111-1111-111111111111/status",
+        json={"status": "ready"},
+    ).status_code == 404
+
+
+def test_run_marks_the_job_queued_before_enqueueing(client, session):
+    job_id = client.post("/jobs", json={"source": "raw jd"}).json()["id"]
+
+    response = client.post(f"/jobs/{job_id}/run")
+
+    assert response.status_code == 202
+    job = session.get(Job, uuid.UUID(job_id))
+    assert job.run_status == "queued"
+    assert client.fake_redis.pushed == [
+        ("tailor:runs", f'{{"id":"{job_id}","kind":"pipeline"}}')
+    ]
+
+
+def test_run_is_rejected_while_a_run_is_already_active(client, session):
+    job = Job(
+        status="saved",
+        run_status="queued",
+        source_kind="text",
+        source_value="jd",
+    )
+    session.add(job)
+    session.commit()
+
+    response = client.post(f"/jobs/{job.id}/run")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "job is already queued or running"
+    assert client.fake_redis.pushed == []
+
+
+def test_finished_job_requires_an_explicit_rerun_stage(client, session):
+    job = Job(
+        status="drafted",
+        run_status="completed",
+        source_kind="text",
+        source_value="jd",
+        state={"answers": []},
+    )
+    session.add(job)
+    session.commit()
+
+    response = client.post(f"/jobs/{job.id}/run")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "finished jobs require an explicit rerun stage"
+    )
+
+
+def test_rerun_draft_invalidates_answers_and_queues_the_suffix(
+    client,
+    session,
+):
+    job = _complete_job(session)
+
+    response = client.post(
+        f"/jobs/{job.id}/rerun",
+        json={"stage": "draft"},
+    )
+
+    assert response.status_code == 202
+    session.refresh(job)
+    assert job.state["plan"] is not None
+    assert job.state["answers"] is None
+    assert job.status == "researched"
+    assert job.run_status == "queued"
+    assert response.json()["invalidated"] == ["draft"]
+
+
+def test_rerun_research_reports_every_dependent_stage(client, session):
+    job = _complete_job(session)
+
+    response = client.post(
+        f"/jobs/{job.id}/rerun",
+        json={"stage": "research"},
+    )
+
+    assert response.json()["invalidated"] == ["research", "tailor", "draft"]
+    session.refresh(job)
+    assert job.state["brief"] is None
+    assert job.status == "saved"
+    event = session.scalars(
+        select(Event)
+        .where(Event.job_id == job.id)
+        .order_by(Event.id.desc())
+    ).first()
+    assert event.type == "run.rerun_requested"
+    assert event.node == "research"
+    assert event.data["invalidated"] == ["research", "tailor", "draft"]
+
+
+def test_rerun_rejects_a_stage_the_graph_does_not_have(client, session):
+    job = _complete_job(session)
+    session.commit()
+
+    assert client.post(
+        f"/jobs/{job.id}/rerun",
+        json={"stage": "compile"},
+    ).status_code == 422
+
+
+def test_rerun_rejects_a_stage_whose_prerequisite_is_missing(client, session):
+    job = Job(
+        status="saved",
+        run_status="idle",
+        source_kind="text",
+        source_value="jd",
+        state={"job_id": "x", "source_kind": "text", "source_value": "jd"},
+    )
+    session.add(job)
+    session.commit()
+
+    response = client.post(f"/jobs/{job.id}/rerun", json={"stage": "tailor"})
+
+    assert response.status_code == 409
+    assert "brief" in response.json()["detail"]
+    session.refresh(job)
+    assert job.run_status == "idle", "a rejected rerun must not queue anything"
+
+
+def test_rerun_is_rejected_while_a_run_is_active(client, session):
+    job = _complete_job(session)
+    job.run_status = "running"
+    job.current_stage = "draft"
+    session.commit()
+
+    response = client.post(f"/jobs/{job.id}/rerun", json={"stage": "draft"})
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "job is already queued or running"
+    session.refresh(job)
+    assert job.state["answers"] == [], "a rejected rerun must not invalidate anything"
+
+
+def test_rerun_404s_for_an_unknown_job(client):
+    assert client.post(
+        "/jobs/11111111-1111-1111-1111-111111111111/rerun",
+        json={"stage": "draft"},
+    ).status_code == 404

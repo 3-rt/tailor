@@ -1,6 +1,9 @@
+import json
 import uuid
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 import redis as redis_lib
 from sqlalchemy import select
@@ -31,8 +34,28 @@ def get_redis() -> redis_lib.Redis:
     )
 
 
-def enqueue(redis_client, job_id: str) -> None:
-    redis_client.lpush(QUEUE_KEY, str(job_id))
+@dataclass(frozen=True)
+class WorkItem:
+    kind: Literal["pipeline", "memory"]
+    id: str
+    raw: str
+
+
+def decode_work(raw: str) -> WorkItem:
+    """Accept current tagged items and pre-Day-4 raw job UUIDs."""
+    try:
+        body = json.loads(raw)
+    except json.JSONDecodeError:
+        return WorkItem(kind="pipeline", id=raw, raw=raw)
+    kind = body.get("kind") if isinstance(body, dict) else None
+    id = body.get("id") if isinstance(body, dict) else None
+    if kind not in {"pipeline", "memory"} or not isinstance(id, str):
+        raise ValueError(f"invalid work item: {raw}")
+    return WorkItem(kind=kind, id=id, raw=raw)
+
+
+def enqueue_raw(redis_client, raw: str) -> None:
+    redis_client.lpush(QUEUE_KEY, raw)
 
 
 def dequeue(redis_client, timeout: int = BLOCK_SECONDS) -> str | None:
@@ -108,13 +131,16 @@ def recover_orphans(session: Session) -> int:
 
 def process_one(session: Session, redis_client, llm_client, embedder) -> bool:
     """Pop one job and run it. Returns False when the queue was empty."""
-    job_id = dequeue(redis_client)
-    if job_id is None:
+    raw = dequeue(redis_client)
+    if raw is None:
         return False
 
-    job = claim(session, job_id)
+    # Acknowledgement removes the byte-identical item from the processing list, so the raw string is
+    # what travels; only the decoded id addresses a row.
+    item = decode_work(raw)
+    job = claim(session, item.id)
     if job is None:
-        acknowledge(redis_client, job_id)
+        acknowledge(redis_client, raw)
         return False
     session.commit()
 
@@ -134,7 +160,7 @@ def process_one(session: Session, redis_client, llm_client, embedder) -> bool:
         if stuck is not None:
             stuck.run_status = "failed"
             session.commit()
-        acknowledge(redis_client, job_id)
+        acknowledge(redis_client, raw)
         raise
-    acknowledge(redis_client, job_id)
+    acknowledge(redis_client, raw)
     return True

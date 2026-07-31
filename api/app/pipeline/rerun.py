@@ -37,6 +37,15 @@ BOARD_BEFORE: dict[Stage, str] = {
     "draft": "researched",
 }
 
+# The stage asked for plus every stage that consumes its output. Reported back so the UI can say
+# exactly what a re-run will rebuild before it starts.
+INVALIDATED_STAGES: dict[Stage, list[str]] = {
+    "ingest": ["ingest", "research", "tailor", "draft"],
+    "research": ["research", "tailor", "draft"],
+    "tailor": ["tailor", "draft"],
+    "draft": ["draft"],
+}
+
 PREREQUISITE: dict[Stage, str | None] = {
     "ingest": None,
     "research": "parsed",
