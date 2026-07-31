@@ -10,6 +10,7 @@ from app.pipeline.deps import NodeDeps
 from app.pipeline.events import Usage
 from app.pipeline.llm import add_usage, extract, usage_of
 from app.pipeline.state import Answer, DraftedAnswer, JobState, Question
+from app.versions import next_version
 
 RETRIEVAL_K = 8
 MAX_TOKENS = 4096
@@ -247,10 +248,19 @@ def draft_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
         ), total + usage_of(exc)
 
     for answer in answers:
+        # Each question carries its own lineage, so re-running the draft stage appends a new version
+        # per question rather than replacing what the reviewer already read.
+        version = next_version(
+            session,
+            Draft,
+            Draft.job_id == uuid.UUID(state.job_id),
+            Draft.question == answer.question,
+        )
         session.add(
             Draft(
                 job_id=uuid.UUID(state.job_id),
                 question=answer.question,
+                version=version,
                 word_limit=answer.word_limit,
                 char_limit=answer.char_limit,
                 answer=answer.answer,

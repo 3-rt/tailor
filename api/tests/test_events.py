@@ -75,20 +75,47 @@ def test_usage_adds():
     assert (a + a).web_searches == 10
 
 
-def test_save_checkpoint_writes_state_and_promotes_company_role(session):
-    job = _job(session)
-    state = JobState(
+def _parsed_state(job) -> JobState:
+    return JobState(
         job_id=str(job.id),
         source_kind="text",
         source_value="raw jd",
         parsed=ParsedJD(company="Acme", role="Engineer", requirements=[], questions=[]),
     )
 
-    save_checkpoint(session, state, status="researching")
+
+def test_save_checkpoint_writes_state_and_promotes_company_role(session):
+    job = _job(session)
+
+    save_checkpoint(session, _parsed_state(job), completed_stage="ingest")
     session.commit()
     session.expire(job)
 
-    assert job.status == "researching"
     assert job.company == "Acme"
     assert job.role == "Engineer"
     assert job.state["parsed"]["company"] == "Acme"
+
+
+def test_save_checkpoint_leaves_the_board_alone_for_an_execution_only_stage(session):
+    """Ingest and tailor are worker detail; only research and draft are milestones a user acts on."""
+    job = _job(session)
+
+    save_checkpoint(session, _parsed_state(job), completed_stage="ingest")
+    session.commit()
+    session.expire(job)
+
+    assert job.status == "saved"
+    assert job.current_stage is None
+
+
+def test_save_checkpoint_advances_the_board_on_a_milestone_stage(session):
+    job = _job(session)
+    job.current_stage = "research"
+    session.flush()
+
+    save_checkpoint(session, _parsed_state(job), completed_stage="research")
+    session.commit()
+    session.expire(job)
+
+    assert job.status == "researched"
+    assert job.current_stage is None

@@ -1,7 +1,9 @@
+import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
-from app.models import Draft, Event, Job, LibraryEntry, ResumeVersion
+from app.models import Draft, Edit, Event, Job, LibraryEntry, Memory, ResumeVersion
 
 
 def test_library_entry_round_trip(session):
@@ -75,7 +77,13 @@ def test_job_state_stores_nested_json(session):
 
 
 def test_resume_version_round_trip(session):
-    job = Job(status="tailoring", source_kind="text", source_value="Senior Engineer at Acme")
+    job = Job(
+        status="researched",
+        run_status="running",
+        current_stage="tailor",
+        source_kind="text",
+        source_value="Senior Engineer at Acme",
+    )
     session.add(job)
     session.flush()
 
@@ -104,7 +112,13 @@ def test_resume_version_round_trip(session):
 
 def test_resume_version_records_a_compile_failure_without_a_pdf(session):
     """A LaTeX failure ships the tex plus the plan and flags it, rather than losing the run."""
-    job = Job(status="drafting", source_kind="text", source_value="jd")
+    job = Job(
+        status="researched",
+        run_status="running",
+        current_stage="tailor",
+        source_kind="text",
+        source_value="jd",
+    )
     session.add(job)
     session.flush()
 
@@ -167,3 +181,93 @@ def test_artifacts_survive_a_job_delete_only_by_cascade(session):
 
     assert session.scalars(select(ResumeVersion)).all() == []
     assert session.scalars(select(Draft)).all() == []
+
+
+def test_job_tracks_board_state_separately_from_worker_state(session):
+    job = Job(
+        status="in_review",
+        run_status="running",
+        current_stage="draft",
+        source_kind="text",
+        source_value="jd",
+    )
+    session.add(job)
+    session.commit()
+    session.expire(job)
+
+    assert job.status == "in_review"
+    assert job.run_status == "running"
+    assert job.current_stage == "draft"
+
+
+def test_resume_and_draft_versions_are_unique_within_their_lineage(session):
+    job = Job(status="drafted", source_kind="text", source_value="jd")
+    session.add(job)
+    session.flush()
+    session.add_all(
+        [
+            ResumeVersion(job_id=job.id, version=1, plan={}, tex="v1"),
+            ResumeVersion(job_id=job.id, version=2, plan={}, tex="v2"),
+            Draft(job_id=job.id, question="Why us?", version=1, answer="v1"),
+            Draft(job_id=job.id, question="Why us?", version=2, answer="v2"),
+        ]
+    )
+    session.commit()
+
+    resumes = session.scalars(
+        select(ResumeVersion).where(ResumeVersion.job_id == job.id).order_by(ResumeVersion.version)
+    ).all()
+    drafts = session.scalars(
+        select(Draft).where(Draft.job_id == job.id).order_by(Draft.version)
+    ).all()
+    assert [row.version for row in resumes] == [1, 2]
+    assert [row.version for row in drafts] == [1, 2]
+
+
+def test_edit_links_an_immutable_diff_to_one_extracted_memory(session):
+    job = Job(status="in_review", source_kind="text", source_value="jd")
+    session.add(job)
+    session.flush()
+    draft = Draft(job_id=job.id, question="Why us?", answer="I build agents.")
+    session.add(draft)
+    session.flush()
+    memory = Memory(
+        type="voice_rule",
+        scope="global",
+        content="Prefer direct openings.",
+        embedding=[0.0] * settings.embed_dim,
+    )
+    session.add(memory)
+    session.flush()
+    edit = Edit(
+        draft_id=draft.id,
+        before_text="I build agents.",
+        after_text="I build reliable agents.",
+        edit_distance=9,
+        memory_id=memory.id,
+        memory_status="complete",
+    )
+    session.add(edit)
+    session.commit()
+    session.expire(edit)
+
+    assert edit.before_text == "I build agents."
+    assert edit.after_text == "I build reliable agents."
+    assert edit.edit_distance == 9
+    assert edit.memory_id == memory.id
+    assert memory.active is True
+
+
+def test_duplicate_draft_version_is_rejected(session):
+    job = Job(status="drafted", source_kind="text", source_value="jd")
+    session.add(job)
+    session.flush()
+    session.add_all(
+        [
+            Draft(job_id=job.id, question="Why us?", version=1, answer="first"),
+            Draft(job_id=job.id, question="Why us?", version=1, answer="second"),
+        ]
+    )
+
+    with pytest.raises(IntegrityError):
+        session.commit()

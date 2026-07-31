@@ -20,6 +20,14 @@ Fix: check the repo endpoint first and raise if the repo itself is unreachable, 
 
 `api/app/tailor/template.tex` is a vendored copy of Basil's resume and holds his real phone number and email. The repo is private, so this is fine today. Parameterize the header before the repo is ever made public or handed to anyone outside the project.
 
-## Draft node re-runs are not versioned (forced by Day 4)
+## Board columns overflow with no visible affordance (cosmetic, forced by a wider board)
 
-`drafts.version` always writes 1. Day 4's review UI lets Basil edit and re-run a single stage, which needs a real version per question rather than a column that is always 1.
+Seven 17rem columns need about 1900px, so at 1440px the Submitted and Replied columns sit outside the scroll container with nothing but the `01`..`07` column numbering to suggest they exist. The page itself does not scroll horizontally and macOS hides overlay scrollbars until use. Revisit if Basil finds himself missing the right-hand columns; a gradient mask or a count summary would both work.
+
+## Mount-time fetch trips react-hooks/set-state-in-effect (lint suppression)
+
+`pipeline-board.tsx` and `job-review.tsx` each carry one `eslint-disable-next-line react-hooks/set-state-in-effect` on their initial `void load()`. Every setState inside `load` runs after an await, but the rule cannot see through the async boundary. Both are polling clients, so they cannot move to a server component. Remove the suppressions if React or Next ships a data-loading primitive that fits a polling client.
+
+## Host and container both npm install into web/node_modules (developer hazard)
+
+The `web` service bind-mounts `./web` and runs `npm install` on every start, so a host-side `npm install` racing a container restart can leave the tree half-installed, and deleting `web/.next` under a running dev server corrupts the Turbopack cache. Both cost real time on Day 4. Fix by giving the container an anonymous volume for `node_modules`, or by not running `next dev` in Compose at all once the app is deployed elsewhere.

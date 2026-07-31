@@ -3,6 +3,7 @@ import redis as redis_lib
 from sqlalchemy import select
 
 from app import queue as queue_module
+from app.jobs import work_payload
 from app.library.embedder import FakeEmbedder
 from app.models import Event, Job
 from app.pipeline.deps import NodeDeps
@@ -11,8 +12,9 @@ from app.queue import (
     BLOCK_SECONDS,
     QUEUE_KEY,
     claim,
+    decode_work,
     dequeue,
-    enqueue,
+    enqueue_raw,
     get_redis,
     process_one,
     recover_orphans,
@@ -48,17 +50,23 @@ class FakeRedis:
         return 1
 
 
-def _job(session, status="saved") -> Job:
-    job = Job(status=status, source_kind="text", source_value="raw jd")
+def _job(session, status="saved", run_status="queued", current_stage=None) -> Job:
+    job = Job(
+        status=status,
+        run_status=run_status,
+        current_stage=current_stage,
+        source_kind="text",
+        source_value="raw jd",
+    )
     session.add(job)
     session.flush()
     return job
 
 
-def test_enqueue_then_dequeue_round_trips():
+def test_enqueue_raw_then_dequeue_round_trips():
     redis = FakeRedis()
-    enqueue(redis, "job-1")
-    enqueue(redis, "job-2")
+    enqueue_raw(redis, "job-1")
+    enqueue_raw(redis, "job-2")
 
     assert dequeue(redis) == "job-1", "the queue must be FIFO"
     queue_module.acknowledge(redis, "job-1")
@@ -69,7 +77,7 @@ def test_enqueue_then_dequeue_round_trips():
 
 def test_dequeue_keeps_the_job_recoverable_until_acknowledged():
     redis = FakeRedis()
-    enqueue(redis, "job-1")
+    enqueue_raw(redis, "job-1")
 
     assert dequeue(redis) == "job-1"
     assert redis.lists[QUEUE_KEY] == []
@@ -80,9 +88,9 @@ def test_dequeue_keeps_the_job_recoverable_until_acknowledged():
     assert redis.lists[QUEUE_KEY] == ["job-1"]
 
 
-def test_enqueue_writes_to_the_shared_key():
+def test_enqueue_raw_writes_to_the_shared_key():
     redis = FakeRedis()
-    enqueue(redis, "job-1")
+    enqueue_raw(redis, "job-1")
     assert redis.lists[QUEUE_KEY] == ["job-1"]
 
 
@@ -107,23 +115,34 @@ def test_dequeue_treats_a_socket_read_timeout_as_an_empty_queue():
     assert dequeue(TimingOutRedis()) is None
 
 
-def test_claim_moves_the_job_out_of_a_runnable_status(session):
-    job = _job(session)
+def test_claim_takes_a_queued_run_without_touching_the_board(session):
+    job = _job(session, status="in_review")
     claimed = claim(session, str(job.id))
     session.commit()
 
     assert claimed is not None
-    assert claimed.status == "running"
+    assert claimed.run_status == "running"
+    assert claimed.current_stage is None
+    assert claimed.status == "in_review", "claiming a run is not application progress"
 
 
 def test_claim_returns_none_for_an_already_running_job(session):
     """A duplicate queue entry must not start a second run of the same job."""
-    job = _job(session, status="running")
+    job = _job(session, run_status="running")
     assert claim(session, str(job.id)) is None
 
 
-def test_claim_allows_retrying_a_failed_job(session):
-    job = _job(session, status="failed")
+def test_claim_returns_none_for_a_run_nobody_queued(session):
+    """Only an explicit enqueue makes a run claimable, whatever the board says."""
+    assert claim(session, str(_job(session, run_status="idle").id)) is None
+    assert claim(session, str(_job(session, run_status="failed").id)) is None
+    assert claim(session, str(_job(session, run_status="completed").id)) is None
+
+
+def test_claim_allows_retrying_a_failed_run_once_it_is_requeued(session):
+    job = _job(session, run_status="failed")
+    job.run_status = "queued"
+    session.flush()
     assert claim(session, str(job.id)) is not None
 
 
@@ -136,49 +155,46 @@ def test_the_shared_redis_client_is_built_once():
     assert get_redis() is get_redis()
 
 
-def test_recover_orphans_releases_jobs_a_dead_worker_left_in_flight(session):
+def test_recover_orphans_releases_runs_a_dead_worker_left_in_flight(session):
     """A SIGKILL skips process_one's handler, and claim() would reject those rows forever."""
-    running = _job(session, status="running")
-    researching = _job(session, status="researching")
-    tailoring = _job(session, status="tailoring")
-    drafting = _job(session, status="drafting")
+    early = _job(session, status="saved", run_status="running", current_stage="ingest")
+    late = _job(session, status="researched", run_status="running", current_stage="draft")
     session.commit()
 
-    assert recover_orphans(session) == 4
+    assert recover_orphans(session) == 2
 
     session.expire_all()
-    assert session.get(Job, running.id).status == "failed"
-    assert session.get(Job, researching.id).status == "failed"
-    assert session.get(Job, tailoring.id).status == "failed"
-    assert session.get(Job, drafting.id).status == "failed"
-    assert claim(session, str(running.id)) is not None, "a recovered job must be retryable"
+    assert session.get(Job, early.id).run_status == "failed"
+    assert session.get(Job, late.id).run_status == "failed"
+    assert session.get(Job, early.id).status == "saved", "recovery must not move the board"
+    assert session.get(Job, late.id).status == "researched"
 
 
-def test_recover_orphans_leaves_jobs_that_were_not_running(session):
-    """Only in-flight statuses are leftovers; a saved or finished job is exactly where it belongs."""
-    saved = _job(session, status="saved")
-    researched = _job(session, status="researched")
-    failed = _job(session, status="failed")
+def test_recover_orphans_leaves_runs_that_were_not_running(session):
+    """Only a running lifecycle is a leftover; a queued or finished run belongs where it is."""
+    queued = _job(session, run_status="queued")
+    completed = _job(session, status="drafted", run_status="completed")
+    failed = _job(session, run_status="failed")
     session.commit()
 
     assert recover_orphans(session) == 0
 
     session.expire_all()
-    assert session.get(Job, saved.id).status == "saved"
-    assert session.get(Job, researched.id).status == "researched"
-    assert session.get(Job, failed.id).status == "failed"
+    assert session.get(Job, queued.id).run_status == "queued"
+    assert session.get(Job, completed.id).run_status == "completed"
+    assert session.get(Job, failed.id).run_status == "failed"
 
 
-def test_recover_orphans_records_a_terminal_event(session):
+def test_recover_orphans_records_a_terminal_event_naming_the_stage(session):
     """A stream still open on the stranded run has to see it end rather than wait for the timeout."""
-    job = _job(session, status="running")
+    job = _job(session, run_status="running", current_stage="tailor")
     session.commit()
 
     recover_orphans(session)
 
     session.expire_all()
     events = session.scalars(select(Event).where(Event.job_id == job.id)).all()
-    assert [e.type for e in events] == ["run.failed"]
+    assert [(e.type, e.node) for e in events] == [("run.failed", "tailor")]
 
 
 def test_process_one_runs_the_pipeline_for_a_queued_job(session, monkeypatch):
@@ -191,7 +207,7 @@ def test_process_one_runs_the_pipeline_for_a_queued_job(session, monkeypatch):
     monkeypatch.setattr("app.queue.run_pipeline", fake_run)
     job = _job(session)
     redis = FakeRedis()
-    enqueue(redis, str(job.id))
+    enqueue_raw(redis, str(job.id))
 
     assert process_one(session, redis, object(), FakeEmbedder()) is True
     assert ran == [job.id]
@@ -209,7 +225,7 @@ def test_process_one_marks_the_job_failed_when_the_pipeline_raises(session, monk
     monkeypatch.setattr("app.queue.run_pipeline", boom)
     job = _job(session)
     redis = FakeRedis()
-    enqueue(redis, str(job.id))
+    enqueue_raw(redis, str(job.id))
 
     with pytest.raises(RuntimeError):
         process_one(session, redis, object(), FakeEmbedder())
@@ -217,7 +233,9 @@ def test_process_one_marks_the_job_failed_when_the_pipeline_raises(session, monk
     assert redis.lists[queue_module.PROCESSING_KEY] == []
     session.rollback()
     session.expire_all()
-    assert session.get(Job, job.id).status == "failed", "a crashed run must not leave the job stuck in running"
+    stuck = session.get(Job, job.id)
+    assert stuck.run_status == "failed", "a crashed run must not leave the job stuck in running"
+    assert stuck.status == "saved", "a crash is not application progress"
 
 
 def test_process_one_hands_the_nodes_a_complete_deps_object(session, monkeypatch):
@@ -235,7 +253,7 @@ def test_process_one_hands_the_nodes_a_complete_deps_object(session, monkeypatch
     monkeypatch.setattr("app.queue.run_pipeline", capture)
     job = _job(session)
     redis = FakeRedis()
-    enqueue(redis, str(job.id))
+    enqueue_raw(redis, str(job.id))
     embedder = FakeEmbedder()
 
     process_one(session, redis, object(), embedder)
@@ -246,3 +264,90 @@ def test_process_one_hands_the_nodes_a_complete_deps_object(session, monkeypatch
     assert deps.embedder is embedder
     assert deps.artifacts_dir is not None
     assert deps.require_retrieval() == (session, embedder, deps.artifacts_dir)
+
+
+def test_decode_work_reads_a_tagged_item():
+    item = decode_work('{"id":"job-1","kind":"memory"}')
+    assert (item.kind, item.id) == ("memory", "job-1")
+    assert item.raw == '{"id":"job-1","kind":"memory"}'
+
+
+def test_decode_work_accepts_a_pre_day_4_bare_job_id():
+    """Items queued before tagging existed are plain UUIDs and must still run the pipeline."""
+    item = decode_work("11111111-1111-1111-1111-111111111111")
+    assert (item.kind, item.id) == (
+        "pipeline",
+        "11111111-1111-1111-1111-111111111111",
+    )
+
+
+def test_decode_work_rejects_an_unknown_kind():
+    with pytest.raises(ValueError):
+        decode_work('{"id":"job-1","kind":"delete-everything"}')
+    with pytest.raises(ValueError):
+        decode_work("[1, 2]")
+
+
+def test_process_one_acknowledges_the_byte_identical_tagged_item(session, monkeypatch):
+    """The processing list is keyed by the raw string, so the decoded id must not be acked."""
+    monkeypatch.setattr(
+        "app.queue.run_pipeline",
+        lambda sess, job, deps: JobState(
+            job_id=str(job.id),
+            source_kind=job.source_kind,
+            source_value=job.source_value,
+        ),
+    )
+    job = _job(session)
+    redis = FakeRedis()
+    enqueue_raw(redis, work_payload("pipeline", str(job.id)))
+
+    assert process_one(session, redis, object(), FakeEmbedder()) is True
+    assert redis.lists[queue_module.PROCESSING_KEY] == []
+
+
+def test_process_one_dispatches_a_memory_work_item(
+    session,
+    monkeypatch,
+):
+    seen = []
+
+    def fake_process_memory(
+        worker_session,
+        edit_id,
+        llm_client,
+        embedder,
+    ):
+        seen.append((worker_session, edit_id, llm_client, embedder))
+        return True
+
+    monkeypatch.setattr(
+        queue_module,
+        "process_memory",
+        fake_process_memory,
+    )
+    redis = FakeRedis()
+    llm_client = object()
+    embedder = FakeEmbedder()
+    queue_module.enqueue_raw(
+        redis,
+        work_payload("memory", "edit-1"),
+    )
+
+    assert process_one(
+        session,
+        redis,
+        llm_client,
+        embedder,
+    ) is True
+    assert seen == [(session, "edit-1", llm_client, embedder)]
+    assert redis.lists[queue_module.PROCESSING_KEY] == []
+
+
+def test_process_one_drops_an_item_nothing_can_route(session):
+    """An undecodable item would otherwise be recovered and retried forever."""
+    redis = FakeRedis()
+    queue_module.enqueue_raw(redis, '{"kind":"nonsense","id":"x"}')
+
+    assert process_one(session, redis, object(), FakeEmbedder()) is False
+    assert redis.lists[queue_module.PROCESSING_KEY] == []

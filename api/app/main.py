@@ -5,9 +5,11 @@ from app.db import get_session
 from app.library.embedder import get_embedder
 from app.library.search import search_library
 from app.routes.jobs import router as jobs_router
+from app.routes.review import router as review_router
 
 app = FastAPI(title="Tailor API")
 app.include_router(jobs_router)
+app.include_router(review_router)
 
 
 @app.get("/health")

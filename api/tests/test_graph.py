@@ -12,7 +12,6 @@ from app.pipeline.state import (
     PlannedProject,
     ResearchBrief,
 )
-from app.queue import RUNNABLE
 
 
 def _usage(n=1):
@@ -82,6 +81,8 @@ def test_run_pipeline_walks_every_node_and_lands_drafted(session, monkeypatch):
     assert state.plan is not None
     assert state.answers == []
     assert job.status == "drafted"
+    assert job.run_status == "completed"
+    assert job.current_stage is None
     assert job.company == "Acme"
     assert job.state["brief"]["summary"] == "Acme builds robots."
 
@@ -181,7 +182,9 @@ def test_run_pipeline_stops_and_marks_failed_when_a_node_reports_an_error(sessio
     session.expire(job)
 
     assert state.failed_node == "ingest"
-    assert job.status == "failed"
+    assert job.status == "saved", "a failed run must not move the application board"
+    assert job.run_status == "failed"
+    assert job.current_stage == "ingest"
 
     events = session.scalars(select(Event).where(Event.job_id == job.id).order_by(Event.id)).all()
     types = [e.type for e in events]
@@ -209,7 +212,8 @@ def test_run_pipeline_resumes_from_a_checkpoint(session, monkeypatch):
 
     job = _job(
         session,
-        status="failed",
+        status="saved",
+        run_status="running",
         company="Acme",
         role="Engineer",
         state={
@@ -231,11 +235,11 @@ def test_run_pipeline_resumes_from_a_checkpoint(session, monkeypatch):
     assert job.status == "drafted"
 
 
-def test_run_pipeline_leaves_a_fully_checkpointed_rerun_claimable(session, monkeypatch):
-    """`researched` is runnable, so POST /jobs/{id}/run can replay a finished job.
+def test_run_pipeline_releases_a_fully_checkpointed_rerun(session, monkeypatch):
+    """POST /jobs/{id}/run can replay a finished job, and every node is satisfied by the checkpoint.
 
-    Every node is then satisfied by the checkpoint and skipped, so the terminal checkpoint is the only
-    thing that can move the row back out of the `running` claim() set on it.
+    No stage checkpoint runs, so the terminal lifecycle update is the only thing that can move the
+    row back out of the `running` claim() set on it. The board must not be rewound by a replay.
     """
     ran = []
 
@@ -253,7 +257,8 @@ def test_run_pipeline_leaves_a_fully_checkpointed_rerun_claimable(session, monke
 
     job = _job(
         session,
-        status="running",
+        status="in_review",
+        run_status="running",
         company="Acme",
         role="Engineer",
         state={
@@ -280,8 +285,9 @@ def test_run_pipeline_leaves_a_fully_checkpointed_rerun_claimable(session, monke
     session.expire(job)
 
     assert ran == [], "every node is already satisfied by the checkpoint"
-    assert job.status == "drafted", "a rerun must not strand the job in `running`"
-    assert job.status in RUNNABLE, "the job has to stay claimable for the next run"
+    assert job.run_status == "completed", "a rerun must not strand the job in `running`"
+    assert job.current_stage is None
+    assert job.status == "in_review", "a replay must not rewind the application board"
 
     events = session.scalars(select(Event).where(Event.job_id == job.id).order_by(Event.id)).all()
     assert [e.type for e in events][-1] == "run.finished"
@@ -305,7 +311,9 @@ def test_a_tailor_failure_stops_the_run_before_drafting(session, monkeypatch):
     session.expire(job)
 
     assert state.failed_node == "tailor"
-    assert job.status == "failed"
+    assert job.status == "researched", "research finished, so the board keeps that milestone"
+    assert job.run_status == "failed"
+    assert job.current_stage == "tailor"
     events = session.scalars(
         select(Event).where(Event.job_id == job.id).order_by(Event.id)
     ).all()

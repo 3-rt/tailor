@@ -1,12 +1,16 @@
+import json
 import uuid
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 import redis as redis_lib
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.memory.worker import process_memory
 from app.models import Job
 from app.pipeline.deps import NodeDeps
 from app.pipeline.events import record_event
@@ -14,12 +18,6 @@ from app.pipeline.graph import run_pipeline
 
 QUEUE_KEY = "tailor:runs"
 PROCESSING_KEY = "tailor:runs:processing"
-# `researched` is no longer produced by the pipeline, but Day 2 era rows hold it and have to stay
-# claimable so a re-run continues them into tailoring rather than stranding them.
-RUNNABLE = ("saved", "failed", "researched", "drafted")
-# Statuses a job only holds while a worker is actively running it: claim() sets `running`, and
-# save_checkpoint sets one of the stage names between nodes.
-IN_FLIGHT = ("running", "researching", "tailoring", "drafting")
 
 # How long one blocking pop waits on the server for a job to arrive.
 BLOCK_SECONDS = 5
@@ -37,8 +35,28 @@ def get_redis() -> redis_lib.Redis:
     )
 
 
-def enqueue(redis_client, job_id: str) -> None:
-    redis_client.lpush(QUEUE_KEY, str(job_id))
+@dataclass(frozen=True)
+class WorkItem:
+    kind: Literal["pipeline", "memory"]
+    id: str
+    raw: str
+
+
+def decode_work(raw: str) -> WorkItem:
+    """Accept current tagged items and pre-Day-4 raw job UUIDs."""
+    try:
+        body = json.loads(raw)
+    except json.JSONDecodeError:
+        return WorkItem(kind="pipeline", id=raw, raw=raw)
+    kind = body.get("kind") if isinstance(body, dict) else None
+    id = body.get("id") if isinstance(body, dict) else None
+    if kind not in {"pipeline", "memory"} or not isinstance(id, str):
+        raise ValueError(f"invalid work item: {raw}")
+    return WorkItem(kind=kind, id=id, raw=raw)
+
+
+def enqueue_raw(redis_client, raw: str) -> None:
+    redis_client.lpush(QUEUE_KEY, raw)
 
 
 def dequeue(redis_client, timeout: int = BLOCK_SECONDS) -> str | None:
@@ -65,10 +83,10 @@ def recover_pending(redis_client) -> int:
 
 
 def claim(session: Session, job_id: str) -> Job | None:
-    """Take ownership of a job by moving it to `running`.
+    """Claim one queued pipeline run without mutating its board column.
 
-    This is the idempotency key for the whole pipeline: a job already running is not claimable, so a
-    duplicate queue entry is a no-op rather than a second concurrent run.
+    This is the idempotency key for the whole pipeline: only a run someone explicitly queued is
+    claimable, so a duplicate queue entry is a no-op rather than a second concurrent run.
     """
     try:
         pk = uuid.UUID(job_id)
@@ -76,44 +94,50 @@ def claim(session: Session, job_id: str) -> Job | None:
         return None
 
     job = session.get(Job, pk, with_for_update=True)
-    if job is None or job.status not in RUNNABLE:
+    if job is None or job.run_status != "queued":
         return None
-    job.status = "running"
+    job.run_status = "running"
+    job.current_stage = None
     session.flush()
     return job
 
 
 def recover_orphans(session: Session) -> int:
-    """Release jobs a dead worker left mid-run. Returns how many were recovered.
+    """Mark runs owned by a dead worker retryable while preserving board state.
 
-    A SIGKILL, an OOM, or a container restart skips process_one's failure handler, so the row keeps an
-    in-flight status that claim() will never accept again and only a manual database edit could clear.
-    This deployment runs a single worker, and that is what makes the sweep safe: when the worker boots,
-    no run is in progress, so every in-flight row belongs to a process that is already gone. Widening
-    RUNNABLE instead would defeat claim(), which exists to stop a job from running twice at once.
-
-    `failed` is already retryable through the existing path, and the checkpoint in jobs.state survives,
-    so the retry resumes at the node that was interrupted rather than starting over.
+    A SIGKILL, an OOM, or a container restart skips process_one's failure handler, so the row keeps a
+    `running` lifecycle that claim() will never accept again and only a manual database edit could
+    clear. This deployment runs a single worker, and that is what makes the sweep safe: when the
+    worker boots, no run is in progress, so every running row belongs to a process that is already
+    gone. The checkpoint in jobs.state survives, so a re-queued run resumes at the node that was
+    interrupted rather than starting over.
     """
-    orphans = session.scalars(select(Job).where(Job.status.in_(IN_FLIGHT))).all()
+    orphans = session.scalars(
+        select(Job).where(Job.run_status == "running")
+    ).all()
     for job in orphans:
-        job.status = "failed"
+        job.run_status = "failed"
         # The SSE contract is that a run always ends on a terminal frame, and this is the moment the
         # interrupted run is known to be over, so a stream still open on it can stop waiting.
-        record_event(session, job.id, "run.failed", data={"error": "worker restarted mid-run"})
+        record_event(
+            session,
+            job.id,
+            "run.failed",
+            node=job.current_stage,
+            data={"error": "worker restarted mid-run"},
+        )
     session.commit()
     return len(orphans)
 
 
-def process_one(session: Session, redis_client, llm_client, embedder) -> bool:
-    """Pop one job and run it. Returns False when the queue was empty."""
-    job_id = dequeue(redis_client)
-    if job_id is None:
-        return False
-
+def _process_pipeline(
+    session: Session,
+    job_id: str,
+    llm_client,
+    embedder,
+) -> bool:
     job = claim(session, job_id)
     if job is None:
-        acknowledge(redis_client, job_id)
         return False
     session.commit()
 
@@ -131,9 +155,48 @@ def process_one(session: Session, redis_client, llm_client, embedder) -> bool:
         session.rollback()
         stuck = session.get(Job, job.id)
         if stuck is not None:
-            stuck.status = "failed"
+            stuck.run_status = "failed"
             session.commit()
-        acknowledge(redis_client, job_id)
         raise
-    acknowledge(redis_client, job_id)
     return True
+
+
+def process_one(
+    session: Session,
+    redis_client,
+    llm_client,
+    embedder,
+) -> bool:
+    """Pop one work item and run it. Returns False when the queue was empty.
+
+    Acknowledgement removes the byte-identical item from the processing list, so the raw string is
+    what travels; only the decoded id addresses a row. One shared `finally` owns the acknowledgement
+    so neither branch can drop or repeat it.
+    """
+    raw = dequeue(redis_client)
+    if raw is None:
+        return False
+    try:
+        item = decode_work(raw)
+    except ValueError:
+        # An item nothing can route would otherwise be recovered and retried forever.
+        acknowledge(redis_client, raw)
+        return False
+
+    try:
+        if item.kind == "memory":
+            process_memory(
+                session,
+                item.id,
+                llm_client,
+                embedder,
+            )
+            return True
+        return _process_pipeline(
+            session,
+            item.id,
+            llm_client,
+            embedder,
+        )
+    finally:
+        acknowledge(redis_client, item.raw)
