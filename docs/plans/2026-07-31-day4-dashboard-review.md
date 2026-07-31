@@ -2740,7 +2740,7 @@ git commit -m "feat: extract typed memories in the worker"
 - Consumes: `edit_distance`, tagged memory work payloads, `edit_dict`, and immutable draft versions.
 - Produces: `PATCH /jobs/{id}/brief`, `POST /drafts/{id}/edits`, `GET /edits/{id}`, `POST /edits/{id}/retry-memory`, `GET /memories`, and `DELETE /memories/{id}` as soft deactivation.
 
-- [ ] **Step 1: Write failing edit and memory route tests**
+- [x] **Step 1: Write failing edit and memory route tests**
 
 Add these helpers to `api/tests/test_review_api.py`:
 
@@ -2967,7 +2967,7 @@ def test_memory_list_and_deactivate_are_human_controllable(
     assert client.get("/memories").json() == []
 ```
 
-- [ ] **Step 2: Run the route tests to verify they fail**
+- [x] **Step 2: Run the route tests to verify they fail**
 
 Run:
 
@@ -2977,7 +2977,7 @@ cd api && uv run pytest tests/test_review_api.py -q
 
 Expected: new mutation routes return 404 or 405.
 
-- [ ] **Step 3: Add request schemas and serializers**
+- [x] **Step 3: Add request schemas and serializers**
 
 In `api/app/routes/review.py`, add:
 
@@ -3023,7 +3023,7 @@ def _edit_or_404(session: Session, edit_id: uuid.UUID) -> Edit:
     return edit
 ```
 
-- [ ] **Step 4: Add brief editing and edit persistence**
+- [x] **Step 4: Add brief editing and edit persistence**
 
 Add to `api/app/routes/review.py`:
 
@@ -3119,7 +3119,7 @@ def save_edit(
 
 Do not auto-move the job to `in_review` from a hidden side effect. The UI exposes a clear board-status action and Basil remains in control of application state.
 
-- [ ] **Step 5: Add memory polling, retry, list, and soft deactivation**
+- [x] **Step 5: Add memory polling, retry, list, and soft deactivation**
 
 Add:
 
@@ -3188,7 +3188,7 @@ def deactivate_memory(
     session.commit()
 ```
 
-- [ ] **Step 6: Run the focused review tests**
+- [x] **Step 6: Run the focused review tests**
 
 Run:
 
@@ -3198,7 +3198,7 @@ cd api && uv run pytest tests/test_review_api.py -q
 
 Expected: all focused tests pass.
 
-- [ ] **Step 7: Run the task boundary checks**
+- [x] **Step 7: Run the task boundary checks**
 
 Run:
 
@@ -3209,7 +3209,7 @@ cd ../web && npm run lint && npx tsc --noEmit
 
 Expected: all commands pass.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add api/app/routes/review.py api/app/review.py api/tests/test_review_api.py docs/plans/2026-07-31-day4-dashboard-review.md

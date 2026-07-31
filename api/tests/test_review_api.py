@@ -1,5 +1,69 @@
+import uuid
+
+from sqlalchemy import select
+
 from app.config import settings
-from app.models import Draft, Edit, Job, LibraryEntry, ResumeVersion
+from app.models import Draft, Edit, Event, Job, LibraryEntry, Memory, ResumeVersion
+
+
+def _job_and_draft(session) -> tuple[Job, Draft]:
+    job = Job(
+        status="in_review",
+        run_status="completed",
+        source_kind="text",
+        source_value="jd",
+        company="Acme",
+        role="Engineer",
+    )
+    session.add(job)
+    session.flush()
+    draft = Draft(
+        job_id=job.id,
+        question="Why us?",
+        answer="I enjoy building systems.",
+    )
+    session.add(draft)
+    session.flush()
+    return job, draft
+
+
+def _complete_job(session) -> Job:
+    job = Job(
+        status="in_review",
+        run_status="completed",
+        source_kind="text",
+        source_value="jd",
+        state={
+            "job_id": "00000000-0000-0000-0000-000000000000",
+            "source_kind": "text",
+            "source_value": "jd",
+            "parsed": {
+                "company": "Acme",
+                "role": "Engineer",
+                "requirements": [],
+                "questions": [],
+            },
+            "brief": {
+                "summary": "Acme builds robots.",
+                "sources": ["https://example.com/acme"],
+            },
+            "plan": {
+                "rationale": "fit",
+                "roles": [],
+                "projects": [],
+                "skills": [],
+                "dropped": [],
+            },
+            "resume_pdf_path": "job/resume-v1.pdf",
+            "resume_compile_error": None,
+            "answers": [],
+            "failed_node": None,
+            "error": None,
+        },
+    )
+    session.add(job)
+    session.flush()
+    return job
 
 
 def _entry(session, ref: str, verified: bool = True) -> LibraryEntry:
@@ -177,3 +241,227 @@ def test_resume_tex_returns_the_latest_fallback(client, session):
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/plain")
     assert response.text == "current tex"
+
+
+def test_edit_saves_before_after_distance_and_queues_learning(
+    client,
+    session,
+):
+    job = Job(
+        status="drafted",
+        run_status="completed",
+        source_kind="text",
+        source_value="jd",
+    )
+    session.add(job)
+    session.flush()
+    draft = Draft(
+        job_id=job.id,
+        question="Why us?",
+        answer="I enjoy building systems.",
+    )
+    session.add(draft)
+    session.commit()
+
+    response = client.post(
+        f"/drafts/{draft.id}/edits",
+        json={
+            "before_text": "I enjoy building systems.",
+            "after_text": "I build systems end to end.",
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["memory_status"] == "pending"
+    assert body["edit_distance"] > 0
+    edit = session.get(Edit, uuid.UUID(body["id"]))
+    assert edit.before_text == "I enjoy building systems."
+    assert edit.after_text == "I build systems end to end."
+    assert client.fake_redis.pushed == [
+        (
+            "tailor:runs",
+            f'{{"id":"{edit.id}","kind":"memory"}}',
+        )
+    ]
+
+
+def test_edit_rejects_a_stale_before_value(client, session):
+    _, draft = _job_and_draft(session)
+    session.add(
+        Edit(
+            draft_id=draft.id,
+            before_text=draft.answer,
+            after_text="Already saved.",
+            edit_distance=10,
+            memory_status="skipped",
+        )
+    )
+    session.commit()
+
+    response = client.post(
+        f"/drafts/{draft.id}/edits",
+        json={
+            "before_text": draft.answer,
+            "after_text": "Conflicting save.",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "answer changed since this editor loaded; refresh before saving"
+    )
+
+
+def test_no_change_is_not_an_edit(client, session):
+    _, draft = _job_and_draft(session)
+    session.commit()
+
+    response = client.post(
+        f"/drafts/{draft.id}/edits",
+        json={
+            "before_text": draft.answer,
+            "after_text": draft.answer,
+        },
+    )
+
+    assert response.status_code == 422
+
+
+def test_edit_404s_for_an_unknown_draft(client):
+    assert client.post(
+        "/drafts/11111111-1111-1111-1111-111111111111/edits",
+        json={"before_text": "a", "after_text": "b"},
+    ).status_code == 404
+
+
+def test_brief_edit_preserves_generated_artifacts_and_records_review(
+    client,
+    session,
+):
+    job = _complete_job(session)
+    old_plan = job.state["plan"]
+    session.commit()
+
+    response = client.patch(
+        f"/jobs/{job.id}/brief",
+        json={
+            "summary": "Corrected summary.",
+            "product": "Robots",
+            "funding": None,
+            "stack": ["Python"],
+            "recent_news": [],
+            "sources": ["https://example.com/acme"],
+        },
+    )
+
+    assert response.status_code == 200
+    session.refresh(job)
+    assert job.state["brief"]["summary"] == "Corrected summary."
+    assert job.state["plan"] == old_plan
+    event = session.scalars(
+        select(Event)
+        .where(Event.job_id == job.id)
+        .order_by(Event.id.desc())
+    ).first()
+    assert event.type == "review.brief_updated"
+
+
+def test_brief_edit_is_rejected_before_ingest_has_run(client, session):
+    job = Job(status="saved", source_kind="text", source_value="jd")
+    session.add(job)
+    session.commit()
+
+    response = client.patch(
+        f"/jobs/{job.id}/brief",
+        json={"summary": "Made up."},
+    )
+
+    assert response.status_code == 409
+
+
+def test_failed_memory_can_be_retried(client, session):
+    _, draft = _job_and_draft(session)
+    edit = Edit(
+        draft_id=draft.id,
+        before_text=draft.answer,
+        after_text="Edited.",
+        edit_distance=8,
+        memory_status="failed",
+        memory_error="model unavailable",
+    )
+    session.add(edit)
+    session.commit()
+
+    response = client.post(f"/edits/{edit.id}/retry-memory")
+
+    assert response.status_code == 202
+    session.refresh(edit)
+    assert edit.memory_status == "pending"
+    assert edit.memory_error is None
+
+
+def test_only_a_failed_memory_can_be_retried(client, session):
+    _, draft = _job_and_draft(session)
+    edit = Edit(
+        draft_id=draft.id,
+        before_text=draft.answer,
+        after_text="Edited.",
+        edit_distance=8,
+        memory_status="complete",
+    )
+    session.add(edit)
+    session.commit()
+
+    assert client.post(f"/edits/{edit.id}/retry-memory").status_code == 409
+
+
+def test_edit_polling_exposes_memory_progress(client, session):
+    _, draft = _job_and_draft(session)
+    memory = Memory(
+        type="voice_rule",
+        scope="global",
+        content="Prefer direct openings.",
+        embedding=[0.0] * settings.embed_dim,
+    )
+    session.add(memory)
+    session.flush()
+    edit = Edit(
+        draft_id=draft.id,
+        before_text=draft.answer,
+        after_text="Edited.",
+        edit_distance=8,
+        memory_status="complete",
+        memory_id=memory.id,
+    )
+    session.add(edit)
+    session.commit()
+
+    body = client.get(f"/edits/{edit.id}").json()
+
+    assert body["memory_status"] == "complete"
+    assert body["memory"]["content"] == "Prefer direct openings."
+    assert body["memory"]["active"] is True
+
+
+def test_memory_list_and_deactivate_are_human_controllable(
+    client,
+    session,
+):
+    memory = Memory(
+        type="voice_rule",
+        scope="global",
+        content="Prefer direct openings.",
+        embedding=[0.0] * settings.embed_dim,
+    )
+    session.add(memory)
+    session.commit()
+
+    listed = client.get("/memories").json()
+    assert [row["id"] for row in listed] == [str(memory.id)]
+
+    response = client.delete(f"/memories/{memory.id}")
+    assert response.status_code == 204
+    session.refresh(memory)
+    assert memory.active is False
+    assert client.get("/memories").json() == []
