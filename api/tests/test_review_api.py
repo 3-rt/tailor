@@ -1,5 +1,6 @@
 import uuid
-from threading import Event as ThreadEvent, Thread, current_thread
+from threading import Event as ThreadEvent
+from threading import Thread, current_thread
 
 from fastapi import HTTPException
 from sqlalchemy import event, select
