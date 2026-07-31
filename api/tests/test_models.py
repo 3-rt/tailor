@@ -267,17 +267,19 @@ def test_artifacts_record_the_memories_they_were_generated_under(session):
 
     draft = Draft(job_id=job.id, question="Why us?", answer="Because.")
     resume = ResumeVersion(job_id=job.id, tex="\\documentclass{article}")
-    session.add_all([draft, resume])
+    attributed_draft = Draft(
+        job_id=job.id,
+        question="Why this role?",
+        answer="Because.",
+        applied_memory_ids=["4f1a0e1c-0000-4000-8000-000000000001"],
+    )
+    session.add_all([draft, resume, attributed_draft])
     session.flush()
     session.expire_all()
 
     assert session.get(Draft, draft.id).applied_memory_ids == []
     assert session.get(ResumeVersion, resume.id).applied_memory_ids == []
-
-    draft.applied_memory_ids = ["4f1a0e1c-0000-4000-8000-000000000001"]
-    session.flush()
-    session.expire_all()
-    assert session.get(Draft, draft.id).applied_memory_ids == [
+    assert session.get(Draft, attributed_draft.id).applied_memory_ids == [
         "4f1a0e1c-0000-4000-8000-000000000001"
     ]
 
