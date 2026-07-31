@@ -9,6 +9,7 @@ import {
   BOARD_STATUSES,
   type BoardStatus,
   type JobSummary,
+  type Memory,
   type ResearchBrief,
   type ReviewPayload,
   type Stage,
@@ -16,14 +17,29 @@ import {
 import { StageRail } from "@/components/review/stage-rail";
 import { ResearchBriefView } from "@/components/review/research-brief";
 import { ResumeReview } from "@/components/review/resume-review";
+import { AnswerEditor } from "@/components/review/answer-editor";
+import { MemoryPanel } from "@/components/review/memory-panel";
 
 export function JobReview({ jobId }: { jobId: string }) {
   const [review, setReview] = useState<ReviewPayload | null>(null);
+  const [memories, setMemories] = useState<Memory[]>([]);
   const [error, setError] = useState<string | null>(null);
+
+  const addMemory = useCallback((memory: Memory) => {
+    setMemories((current) => [
+      memory,
+      ...current.filter((item) => item.id !== memory.id),
+    ]);
+  }, []);
 
   const load = useCallback(async () => {
     try {
-      setReview(await api<ReviewPayload>(`/jobs/${jobId}/review`));
+      const [nextReview, nextMemories] = await Promise.all([
+        api<ReviewPayload>(`/jobs/${jobId}/review`),
+        api<Memory[]>("/memories"),
+      ]);
+      setReview(nextReview);
+      setMemories(nextMemories);
       setError(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
@@ -60,6 +76,11 @@ export function JobReview({ jobId }: { jobId: string }) {
       body: JSON.stringify({ stage }),
     });
     await load();
+  }
+
+  async function deactivateMemory(id: string) {
+    await api(`/memories/${id}`, { method: "DELETE" });
+    setMemories((current) => current.filter((memory) => memory.id !== id));
   }
 
   async function saveBrief(brief: ResearchBrief) {
@@ -154,25 +175,25 @@ export function JobReview({ jobId }: { jobId: string }) {
         </p>
       )}
 
-      <section className="grid gap-5">
-        <p className="eyebrow">Application answers</p>
-        {review.drafts.length === 0 ? (
-          <p className="text-muted-ink text-sm">
-            This posting has no application questions.
-          </p>
-        ) : (
-          review.drafts.map((draft) => (
-            <article
-              key={draft.id}
-              className="border-ink/20 grid gap-3 border-t pt-5"
-            >
-              <h2 className="font-heading text-3xl">{draft.question}</h2>
-              <p className="max-w-4xl text-sm leading-7 whitespace-pre-wrap">
-                {draft.current_answer}
-              </p>
-            </article>
-          ))
-        )}
+      <section className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid gap-10">
+          <header>
+            <p className="eyebrow">Human review gate</p>
+            <h2 className="font-heading mt-2 text-4xl">Application answers</h2>
+          </header>
+          {review.drafts.length === 0 ? (
+            <p className="text-muted-ink text-sm">
+              This posting has no application questions.
+            </p>
+          ) : (
+            review.drafts.map((draft) => (
+              <AnswerEditor key={draft.id} draft={draft} onMemory={addMemory} />
+            ))
+          )}
+        </div>
+        <div className="xl:sticky xl:top-24 xl:self-start">
+          <MemoryPanel memories={memories} onDeactivate={deactivateMemory} />
+        </div>
       </section>
     </main>
   );

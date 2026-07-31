@@ -72,3 +72,38 @@ test("detail layout remains usable on a narrow screen", async ({ page }) => {
   ).toBeVisible();
   await expect(page.locator("body")).not.toHaveCSS("overflow-x", "scroll");
 });
+
+test("saves an answer edit and shows the extracted memory", async ({ page }) => {
+  const editor = page.getByRole("region", { name: "Answer: Why us?" });
+  await editor
+    .getByLabel("Accepted answer")
+    .fill("I build reliable agent systems end to end.");
+  await expect(editor).toContainText("8 words");
+  await editor.getByRole("button", { name: "Save accepted answer" }).click();
+
+  await expect(editor).toContainText("Learning from this edit");
+  await expect(page.getByText("Emphasize end-to-end ownership.")).toBeVisible();
+  await expect(editor).toContainText("Edit distance");
+});
+
+test("shows citations and unsupported claims beside the generated answer", async ({
+  page,
+}) => {
+  const editor = page.getByRole("region", { name: "Answer: Why us?" });
+  await expect(editor).toContainText("master.md#projects-lattice");
+  await expect(editor).toContainText("Verified claim");
+});
+
+test("deactivates a learned memory without deleting the accepted edit", async ({
+  page,
+}) => {
+  const memory = page.getByRole("article", {
+    name: "Memory: Prefer direct openings.",
+  });
+  await memory.getByRole("button", { name: "Deactivate memory" }).click();
+
+  await expect(memory).toBeHidden();
+  await expect(page.getByLabel("Accepted answer")).toHaveValue(
+    "I enjoy building agent systems.",
+  );
+});

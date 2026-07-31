@@ -5329,7 +5329,7 @@ git commit -m "feat: add the grounded job review dossier"
 - Consumes: edit, memory polling/retry/list/deactivate endpoints and `ReviewDraft`.
 - Produces: authoritative current-answer saves with stale-write protection, live limit counts, evidence marginalia, asynchronous learning states, retry, and global active-memory visibility.
 
-- [ ] **Step 1: Add failing edit and memory E2E tests**
+- [x] **Step 1: Add failing edit and memory E2E tests**
 
 Append to `web/e2e/review.spec.ts`:
 
@@ -5421,7 +5421,7 @@ if (path.startsWith("/memories/") && request.method() === "DELETE") {
 }
 ```
 
-- [ ] **Step 2: Run the new E2E cases to verify they fail**
+- [x] **Step 2: Run the new E2E cases to verify they fail**
 
 Run:
 
@@ -5431,7 +5431,7 @@ cd web && npx playwright test e2e/review.spec.ts
 
 Expected: new tests fail because there is no editor or memory panel.
 
-- [ ] **Step 3: Build the answer editor**
+- [x] **Step 3: Build the answer editor**
 
 Create `web/src/components/review/answer-editor.tsx`:
 
@@ -5620,7 +5620,7 @@ export function AnswerEditor({
 }
 ```
 
-- [ ] **Step 4: Build the memory ledger**
+- [x] **Step 4: Build the memory ledger**
 
 Create `web/src/components/review/memory-panel.tsx`:
 
@@ -5692,7 +5692,7 @@ export function MemoryPanel({
 }
 ```
 
-- [ ] **Step 5: Wire editors and memories into the dossier**
+- [x] **Step 5: Wire editors and memories into the dossier**
 
 In `job-review.tsx`, import `useMemo`, `AnswerEditor`, `MemoryPanel`, and `Memory`. Add:
 
@@ -5761,7 +5761,7 @@ Replace the read-only application answers section with:
 
 Do not import or call a memory search endpoint. Day 4 only captures and displays.
 
-- [ ] **Step 6: Run the full review E2E and static checks**
+- [x] **Step 6: Run the full review E2E and static checks**
 
 Run:
 
@@ -5773,11 +5773,11 @@ npx tsc --noEmit
 
 Expected: all cases pass.
 
-- [ ] **Step 7: Check keyboard, limits, overflow, and reduced motion**
+- [x] **Step 7: Check keyboard, limits, overflow, and reduced motion**
 
 Use Playwright headed mode and keyboard-only navigation. Confirm focus order follows generated answer, citations, accepted textarea, save, retry/deactivate; the save button remains disabled until text changes; stale or network errors use `role=alert`; long answers and source refs wrap; counters turn destructive only after a stated limit is exceeded; and reduced motion removes card lift/transition duration. Fix every visible or accessibility defect found.
 
-- [ ] **Step 8: Run the task boundary checks**
+- [x] **Step 8: Run the task boundary checks**
 
 Run:
 
@@ -5788,7 +5788,7 @@ cd ../web && npm run lint && npx tsc --noEmit && npm run test:e2e
 
 Expected: all commands pass.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add web/src/components/review/answer-editor.tsx web/src/components/review/memory-panel.tsx web/src/components/review/job-review.tsx web/e2e/mock-api.ts web/e2e/review.spec.ts docs/plans/2026-07-31-day4-dashboard-review.md

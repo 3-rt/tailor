@@ -1,5 +1,10 @@
 import type { Page, Route } from "@playwright/test";
-import type { JobSummary, Memory, ReviewPayload } from "../src/lib/types";
+import type {
+  Edit,
+  JobSummary,
+  Memory,
+  ReviewPayload,
+} from "../src/lib/types";
 
 export const JOB_ID = "11111111-1111-1111-1111-111111111111";
 
@@ -120,6 +125,26 @@ export const REVIEW: ReviewPayload = {
   ],
 };
 
+const PENDING_EDIT: Edit = {
+  id: "88888888-8888-8888-8888-888888888888",
+  before_text: "I enjoy building agent systems.",
+  after_text: "I build reliable agent systems end to end.",
+  edit_distance: 23,
+  memory_status: "pending",
+  memory_error: null,
+  memory: null,
+  created_at: "2026-07-31T12:30:00Z",
+};
+
+const LEARNED_MEMORY: Memory = {
+  id: "99999999-9999-9999-9999-999999999999",
+  type: "preference",
+  scope: "global",
+  content: "Emphasize end-to-end ownership.",
+  active: true,
+  created_at: "2026-07-31T12:30:05Z",
+};
+
 function json(route: Route, body: unknown, status = 200) {
   return route.fulfill({
     status,
@@ -132,6 +157,7 @@ export async function mockApi(page: Page) {
   // Each test gets its own copy, so a mutation in one spec cannot leak into the next.
   let jobs = structuredClone(JOBS);
   let review = structuredClone(REVIEW);
+  let memories = structuredClone(MEMORIES);
 
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -199,7 +225,31 @@ export async function mockApi(page: Page) {
     if (path === `/jobs/${JOB_ID}/review`) {
       return json(route, review);
     }
-    if (path === "/memories") return json(route, MEMORIES);
+    if (
+      path === "/drafts/66666666-6666-6666-6666-666666666666/edits" &&
+      request.method() === "POST"
+    ) {
+      return json(route, PENDING_EDIT, 201);
+    }
+    if (path === `/edits/${PENDING_EDIT.id}` && request.method() === "GET") {
+      // Standing in for the worker: the first poll after the save finds the extraction complete.
+      if (!memories.some((memory) => memory.id === LEARNED_MEMORY.id)) {
+        memories = [LEARNED_MEMORY, ...memories];
+      }
+      return json(route, {
+        ...PENDING_EDIT,
+        memory_status: "complete",
+        memory: LEARNED_MEMORY,
+      });
+    }
+    if (path === "/memories" && request.method() === "GET") {
+      return json(route, memories);
+    }
+    if (path.startsWith("/memories/") && request.method() === "DELETE") {
+      const id = path.split("/")[2];
+      memories = memories.filter((memory) => memory.id !== id);
+      return route.fulfill({ status: 204, body: "" });
+    }
     return json(route, { detail: `unmocked ${request.method()} ${path}` }, 500);
   });
 }
