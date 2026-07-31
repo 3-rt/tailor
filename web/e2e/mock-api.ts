@@ -1,0 +1,145 @@
+import type { Page, Route } from "@playwright/test";
+import type { JobSummary, Memory, ReviewPayload } from "../src/lib/types";
+
+export const JOB_ID = "11111111-1111-1111-1111-111111111111";
+
+export const JOBS: JobSummary[] = [
+  {
+    id: JOB_ID,
+    status: "drafted",
+    run_status: "completed",
+    current_stage: null,
+    source_kind: "text",
+    source_value: "Senior Agent Engineer at Acme",
+    company: "Acme",
+    role: "Senior Agent Engineer",
+    question_count: 2,
+    created_at: "2026-07-31T12:00:00Z",
+    updated_at: "2026-07-31T12:15:00Z",
+  },
+  {
+    id: "22222222-2222-2222-2222-222222222222",
+    status: "researched",
+    run_status: "running",
+    current_stage: "tailor",
+    source_kind: "url",
+    source_value: "https://example.com/job",
+    company: "Northstar",
+    role: "Platform Engineer",
+    question_count: 0,
+    created_at: "2026-07-31T11:00:00Z",
+    updated_at: "2026-07-31T12:10:00Z",
+  },
+];
+
+export const MEMORIES: Memory[] = [
+  {
+    id: "33333333-3333-3333-3333-333333333333",
+    type: "voice_rule",
+    scope: "global",
+    content: "Prefer direct openings.",
+    active: true,
+    created_at: "2026-07-31T12:20:00Z",
+  },
+];
+
+export const REVIEW: ReviewPayload = {
+  job: JOBS[0],
+  parsed: {
+    company: "Acme",
+    role: "Senior Agent Engineer",
+    location: "Toronto",
+    requirements: ["Python", "LangGraph"],
+    questions: [
+      { text: "Why us?", word_limit: 100, char_limit: null },
+      { text: "What did you build?", word_limit: null, char_limit: 600 },
+    ],
+  },
+  brief: {
+    summary: "Acme builds reliable agent infrastructure.",
+    product: "A recoverable agent runtime.",
+    funding: null,
+    stack: ["Python", "Postgres"],
+    recent_news: [],
+    sources: ["https://example.com/acme"],
+  },
+  resume: {
+    id: "44444444-4444-4444-4444-444444444444",
+    version: 2,
+    plan: {
+      rationale: "Lattice is the closest systems match.",
+      roles: [],
+      projects: [
+        {
+          name: "Lattice",
+          stack: "TypeScript, Node.js",
+          dates: "2026",
+          link: null,
+          bullets: [
+            {
+              text: "Built an agent orchestration runtime.",
+              entry_id: "55555555-5555-5555-5555-555555555555",
+            },
+          ],
+        },
+      ],
+      skills: ["Languages: Python, TypeScript"],
+      dropped: [],
+    },
+    pdf_available: true,
+    tex_available: true,
+    compile_error: null,
+    sources: {
+      "55555555-5555-5555-5555-555555555555": {
+        source_ref: "master.md#projects-lattice",
+        title: "Lattice",
+        verified: true,
+      },
+    },
+  },
+  drafts: [
+    {
+      id: "66666666-6666-6666-6666-666666666666",
+      version: 2,
+      question: "Why us?",
+      word_limit: 100,
+      char_limit: null,
+      original_answer: "I enjoy building agent systems.",
+      current_answer: "I enjoy building agent systems.",
+      citations: [
+        {
+          claim: "building agent systems",
+          entry_id: "55555555-5555-5555-5555-555555555555",
+          source_ref: "master.md#projects-lattice",
+        },
+      ],
+      unsupported_claims: [],
+      over_limit: false,
+      latest_edit: null,
+    },
+  ],
+};
+
+function json(route: Route, body: unknown, status = 200) {
+  return route.fulfill({
+    status,
+    contentType: "application/json",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function mockApi(page: Page) {
+  await page.route("**/api/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace(/^\/api/, "");
+    if (path === "/jobs" && request.method() === "GET") {
+      return json(route, JOBS);
+    }
+    if (path === `/jobs/${JOB_ID}/review`) {
+      return json(route, REVIEW);
+    }
+    if (path === "/memories") return json(route, MEMORIES);
+    return json(route, { detail: `unmocked ${request.method()} ${path}` }, 500);
+  });
+}

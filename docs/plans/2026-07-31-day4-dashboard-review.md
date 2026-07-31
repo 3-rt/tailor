@@ -3238,7 +3238,7 @@ git commit -m "feat: persist answer edits and expose learned memories"
 - Consumes: Task 3 and Task 6 JSON contracts and existing same-origin `/api/:path*` rewrite.
 - Produces: shared TypeScript types, `api<T>()`, status metadata, global shell, design tokens, and a Chromium Playwright project with deterministic API mocks.
 
-- [ ] **Step 1: Install Playwright and add scripts**
+- [x] **Step 1: Install Playwright and add scripts**
 
 Run:
 
@@ -3263,7 +3263,7 @@ npx playwright install chromium
 
 Expected: Chromium installs successfully. This is local test tooling, not an application runtime dependency.
 
-- [ ] **Step 2: Define the API types**
+- [x] **Step 2: Define the API types**
 
 Create `web/src/lib/types.ts`:
 
@@ -3409,7 +3409,7 @@ export type ReviewPayload = {
 };
 ```
 
-- [ ] **Step 3: Create the API helper and status metadata**
+- [x] **Step 3: Create the API helper and status metadata**
 
 Create `web/src/lib/api.ts`:
 
@@ -3496,7 +3496,7 @@ export function runLabel(
 }
 ```
 
-- [ ] **Step 4: Write the failing shell E2E test and mock helper**
+- [x] **Step 4: Write the failing shell E2E test and mock helper**
 
 Create `web/e2e/mock-api.ts`:
 
@@ -3672,7 +3672,7 @@ test("renders the application workbench shell", async ({ page }) => {
 });
 ```
 
-- [ ] **Step 5: Add Playwright configuration and verify the test fails**
+- [x] **Step 5: Add Playwright configuration and verify the test fails**
 
 Create `web/playwright.config.ts`:
 
@@ -3712,7 +3712,7 @@ cd web && npx playwright test e2e/shell.spec.ts
 
 Expected: FAIL because the current home page has no banner, navigation, or pipeline heading.
 
-- [ ] **Step 6: Implement the app shell and status chip**
+- [x] **Step 6: Implement the app shell and status chip**
 
 Create `web/src/components/app-shell.tsx`:
 
@@ -3768,7 +3768,7 @@ export function StatusChip({ status }: { status: BoardStatus }) {
 }
 ```
 
-- [ ] **Step 7: Apply the approved visual tokens and fonts**
+- [x] **Step 7: Apply the approved visual tokens and fonts**
 
 In `web/src/app/layout.tsx`, keep Geist and Geist Mono, add Newsreader, wrap children in `AppShell`, and use these variables:
 
@@ -3894,7 +3894,7 @@ Remove the unused `.dark` palette. Add:
 }
 ```
 
-- [ ] **Step 8: Give the home route the expected shell heading**
+- [x] **Step 8: Give the home route the expected shell heading**
 
 Replace `web/src/app/page.tsx` temporarily with:
 
@@ -3911,7 +3911,7 @@ export default function Home() {
 }
 ```
 
-- [ ] **Step 9: Run the shell test and static checks**
+- [x] **Step 9: Run the shell test and static checks**
 
 Run:
 
@@ -3923,7 +3923,7 @@ npx tsc --noEmit
 
 Expected: all commands pass.
 
-- [ ] **Step 10: Run the task boundary checks**
+- [x] **Step 10: Run the task boundary checks**
 
 Run:
 
@@ -3934,7 +3934,7 @@ cd ../web && npm run lint && npx tsc --noEmit
 
 Expected: all commands pass.
 
-- [ ] **Step 11: Commit**
+- [x] **Step 11: Commit**
 
 ```bash
 git add web/package.json web/package-lock.json web/playwright.config.ts web/e2e web/src/lib web/src/components/app-shell.tsx web/src/components/status-chip.tsx web/src/app/layout.tsx web/src/app/globals.css web/src/app/page.tsx docs/plans/2026-07-31-day4-dashboard-review.md
