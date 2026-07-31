@@ -34,7 +34,12 @@ def test_engine():
 def session(test_engine):
     maker = sessionmaker(bind=test_engine)
     with maker() as s:
-        s.execute(text("TRUNCATE library_entries, events, jobs RESTART IDENTITY CASCADE"))
+        s.execute(
+            text(
+                "TRUNCATE library_entries, drafts, resume_versions, events, jobs "
+                "RESTART IDENTITY CASCADE"
+            )
+        )
         s.commit()
         yield s
         s.rollback()

@@ -21,6 +21,8 @@ class LibraryEntry(Base):
     source_ref: Mapped[str] = mapped_column(Text, unique=True)
     title: Mapped[str] = mapped_column(Text)
     content: Mapped[str] = mapped_column(Text)
+    category: Mapped[str | None] = mapped_column(Text, nullable=True)
+    details: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     embedding: Mapped[list[float]] = mapped_column(Vector(settings.embed_dim))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -58,4 +60,44 @@ class Event(Base):
     cache_write_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     web_searches: Mapped[int | None] = mapped_column(Integer, nullable=True)
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ResumeVersion(Base):
+    """One tailored resume for one job: the plan behind it, the .tex, and the compiled PDF.
+
+    `pdf_path` is relative to `settings.artifacts_dir` so the same row reads correctly from the API
+    container, the worker container, and a laptop.
+    """
+
+    __tablename__ = "resume_versions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE")
+    )
+    plan: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    tex: Mapped[str] = mapped_column(Text)
+    pdf_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    compile_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Draft(Base):
+    """One answer to one application question, with the library entry behind each factual claim."""
+
+    __tablename__ = "drafts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE")
+    )
+    question: Mapped[str] = mapped_column(Text)
+    word_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    char_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    answer: Mapped[str] = mapped_column(Text)
+    citations: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    unsupported_claims: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    over_limit: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

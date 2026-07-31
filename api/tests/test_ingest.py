@@ -4,6 +4,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from app.pipeline.deps import NodeDeps
 from app.pipeline.events import Usage
 from app.pipeline.llm import LLMError, _with_usage
 from app.pipeline.nodes.ingest import (
@@ -72,7 +73,7 @@ def test_ingest_parses_text_into_state(monkeypatch):
     monkeypatch.setattr("app.pipeline.nodes.ingest.extract", stub)
 
     jd = (FIXTURES / "jd_with_questions.txt").read_text()
-    state, usage = ingest_node(_state(source_value=jd), llm_client=object())
+    state, usage = ingest_node(_state(source_value=jd), deps=NodeDeps(llm=object()))
 
     assert state.parsed.company == "Acme Robotics"
     assert state.parsed.questions[0].word_limit == 200
@@ -86,7 +87,7 @@ def test_ingest_handles_a_posting_with_no_questions(monkeypatch):
     monkeypatch.setattr("app.pipeline.nodes.ingest.extract", StubLLM(parsed))
 
     jd = (FIXTURES / "jd_no_questions.txt").read_text()
-    state, _ = ingest_node(_state(source_value=jd), llm_client=object())
+    state, _ = ingest_node(_state(source_value=jd), deps=NodeDeps(llm=object()))
 
     assert state.parsed.questions == []
     assert state.failed_node is None
@@ -103,7 +104,7 @@ def test_ingest_fetches_a_url_before_parsing(monkeypatch):
 
     http = httpx.Client(transport=httpx.MockTransport(handler))
     state = _state(source_kind="url", source_value="https://boards.example/jobs/1")
-    ingest_node(state, llm_client=object(), http_client=http)
+    ingest_node(state, deps=NodeDeps(llm=object()), http_client=http)
 
     assert "Engineer at Acme" in stub.prompts[0]
 
@@ -120,7 +121,7 @@ def test_ingest_falls_back_to_raw_text_when_the_url_is_blocked(monkeypatch):
 
     http = httpx.Client(transport=httpx.MockTransport(handler))
     state = _state(source_kind="url", source_value="https://boards.example/jobs/1")
-    state, _ = ingest_node(state, llm_client=object(), http_client=http)
+    state, _ = ingest_node(state, deps=NodeDeps(llm=object()), http_client=http)
 
     assert state.parsed.company == "Acme"
     assert "https://boards.example/jobs/1" in stub.prompts[0]
@@ -131,7 +132,7 @@ def test_ingest_records_the_failure_on_state(monkeypatch):
         raise LLMError("model unavailable")
 
     monkeypatch.setattr("app.pipeline.nodes.ingest.extract", boom)
-    state, usage = ingest_node(_state(), llm_client=object())
+    state, usage = ingest_node(_state(), deps=NodeDeps(llm=object()))
 
     assert state.failed_node == "ingest"
     assert "model unavailable" in state.error
@@ -146,7 +147,7 @@ def test_ingest_records_a_non_llm_failure_on_state(monkeypatch):
         raise RuntimeError("429 rate limited")
 
     monkeypatch.setattr("app.pipeline.nodes.ingest.extract", boom)
-    state, usage = ingest_node(_state(), llm_client=object())
+    state, usage = ingest_node(_state(), deps=NodeDeps(llm=object()))
 
     assert state.failed_node == "ingest"
     assert "429 rate limited" in state.error
@@ -161,7 +162,7 @@ def test_ingest_preserves_usage_when_extraction_fails(monkeypatch):
         raise _with_usage(LLMError("model refused"), billed)
 
     monkeypatch.setattr("app.pipeline.nodes.ingest.extract", boom)
-    state, usage = ingest_node(_state(), llm_client=object())
+    state, usage = ingest_node(_state(), deps=NodeDeps(llm=object()))
 
     assert state.failed_node == "ingest"
     assert usage == billed
@@ -256,7 +257,7 @@ def test_ingest_falls_back_to_raw_text_when_the_url_is_malformed(monkeypatch):
     monkeypatch.setattr("app.pipeline.nodes.ingest.extract", stub)
 
     state = _state(source_kind="url", source_value="http://[::1")
-    state, _ = ingest_node(state, llm_client=object())
+    state, _ = ingest_node(state, deps=NodeDeps(llm=object()))
 
     assert state.failed_node is None, "a malformed url must not fail the run"
     assert state.parsed.company == "Acme"
@@ -371,7 +372,7 @@ def test_ingest_falls_back_to_raw_text_when_the_page_has_no_readable_body(monkey
 
     http = httpx.Client(transport=httpx.MockTransport(handler))
     state = _state(source_kind="url", source_value="https://boards.example/acme/backend-engineer")
-    state, _ = ingest_node(state, llm_client=object(), http_client=http)
+    state, _ = ingest_node(state, deps=NodeDeps(llm=object()), http_client=http)
 
     assert state.failed_node is None, "an unrendered page must not fail the run"
     assert "https://boards.example/acme/backend-engineer" in stub.prompts[0], "the url slug is the fallback"
@@ -402,7 +403,7 @@ def test_ingest_falls_back_to_raw_text_when_the_body_is_refused(monkeypatch):
 
     http = httpx.Client(transport=httpx.MockTransport(handler))
     state = _state(source_kind="url", source_value="https://boards.example/jobs/1.pdf")
-    state, _ = ingest_node(state, llm_client=object(), http_client=http)
+    state, _ = ingest_node(state, deps=NodeDeps(llm=object()), http_client=http)
 
     assert state.failed_node is None
     assert "https://boards.example/jobs/1.pdf" in stub.prompts[0]
@@ -417,7 +418,7 @@ def test_ingest_falls_back_to_raw_text_when_the_url_is_not_public(monkeypatch):
     _resolves_to(monkeypatch, "127.0.0.1")
 
     state = _state(source_kind="url", source_value="http://api:8000/jobs")
-    state, _ = ingest_node(state, llm_client=object())
+    state, _ = ingest_node(state, deps=NodeDeps(llm=object()))
 
     assert state.failed_node is None
     assert "http://api:8000/jobs" in stub.prompts[0]

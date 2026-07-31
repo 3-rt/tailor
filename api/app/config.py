@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     github_token: str = ""
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-opus-5"
+    # Compiled resumes land here. Relative to the api working directory locally, bind-mounted in
+    # Compose. Only the path relative to this root is stored on the row.
+    artifacts_dir: str = "./data/artifacts"
 
     model_config = {"env_file": "../.env", "extra": "ignore"}
 

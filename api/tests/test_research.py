@@ -1,5 +1,6 @@
 import pytest
 
+from app.pipeline.deps import NodeDeps
 from app.pipeline.events import Usage
 from app.pipeline.llm import LLMError, _with_usage
 from app.pipeline.nodes.research import research_node
@@ -33,7 +34,7 @@ def test_research_node_builds_a_brief(monkeypatch):
     monkeypatch.setattr("app.pipeline.nodes.research.research", fake_research)
     monkeypatch.setattr("app.pipeline.nodes.research.extract", fake_extract)
 
-    state, usage = research_node(_state(), llm_client=object())
+    state, usage = research_node(_state(), deps=NodeDeps(llm=object()))
 
     assert state.brief.summary == "Acme builds warehouse robots."
     assert state.brief.funding == "Series B"
@@ -55,7 +56,7 @@ def test_research_node_keeps_search_urls_as_sources(monkeypatch):
     monkeypatch.setattr("app.pipeline.nodes.research.research", fake_research)
     monkeypatch.setattr("app.pipeline.nodes.research.extract", fake_extract)
 
-    state, _ = research_node(_state(), llm_client=object())
+    state, _ = research_node(_state(), deps=NodeDeps(llm=object()))
     assert state.brief.sources == ["https://a.example", "https://b.example"]
 
 
@@ -65,7 +66,7 @@ def test_research_node_rejects_findings_without_real_sources(monkeypatch):
         lambda *args, **kwargs: ("unsupported findings", [], _usage(2)),
     )
 
-    state, usage = research_node(_state(), llm_client=object())
+    state, usage = research_node(_state(), deps=NodeDeps(llm=object()))
 
     assert state.failed_node == "research"
     assert state.brief is None
@@ -75,7 +76,7 @@ def test_research_node_rejects_findings_without_real_sources(monkeypatch):
 
 def test_research_node_requires_a_parsed_jd():
     with pytest.raises(ValueError):
-        research_node(JobState(job_id="j1", source_kind="text", source_value="jd"), llm_client=object())
+        research_node(JobState(job_id="j1", source_kind="text", source_value="jd"), deps=NodeDeps(llm=object()))
 
 
 def test_research_node_records_failure_on_state(monkeypatch):
@@ -83,7 +84,7 @@ def test_research_node_records_failure_on_state(monkeypatch):
         raise LLMError("search unavailable")
 
     monkeypatch.setattr("app.pipeline.nodes.research.research", boom)
-    state, usage = research_node(_state(), llm_client=object())
+    state, usage = research_node(_state(), deps=NodeDeps(llm=object()))
 
     assert state.failed_node == "research"
     assert "search unavailable" in state.error
@@ -103,7 +104,7 @@ def test_research_node_keeps_search_spend_when_the_brief_call_fails(monkeypatch)
     monkeypatch.setattr("app.pipeline.nodes.research.research", fake_research)
     monkeypatch.setattr("app.pipeline.nodes.research.extract", boom)
 
-    state, usage = research_node(_state(), llm_client=object())
+    state, usage = research_node(_state(), deps=NodeDeps(llm=object()))
 
     assert state.failed_node == "research"
     assert state.brief is None
@@ -126,7 +127,7 @@ def test_research_node_records_a_non_llm_failure_on_state(monkeypatch):
     monkeypatch.setattr("app.pipeline.nodes.research.research", fake_research)
     monkeypatch.setattr("app.pipeline.nodes.research.extract", boom)
 
-    state, usage = research_node(_state(), llm_client=object())
+    state, usage = research_node(_state(), deps=NodeDeps(llm=object()))
 
     assert state.failed_node == "research"
     assert "429 rate limited" in state.error
@@ -145,7 +146,7 @@ def test_research_node_recovers_spend_when_the_search_itself_raises(monkeypatch)
         raise _with_usage(RuntimeError("529 overloaded"), _usage(4))
 
     monkeypatch.setattr("app.pipeline.nodes.research.research", boom)
-    state, usage = research_node(_state(), llm_client=object())
+    state, usage = research_node(_state(), deps=NodeDeps(llm=object()))
 
     assert state.failed_node == "research"
     assert "529 overloaded" in state.error

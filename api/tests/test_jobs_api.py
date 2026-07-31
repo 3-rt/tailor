@@ -7,9 +7,19 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from app.db import get_session, get_session_factory
+from app.library.chunker import Chunk
+from app.library.embedder import FakeEmbedder
+from app.library.importer import sync_chunks
 from app.main import app
-from app.models import Event, Job
-from app.pipeline.state import ParsedJD, ResearchBrief
+from app.models import Draft, Event, Job, LibraryEntry, ResumeVersion
+from app.pipeline.state import (
+    BulletPlan,
+    ParsedJD,
+    PlannedBullet,
+    PlannedProject,
+    PlannedRole,
+    ResearchBrief,
+)
 from app.queue import get_redis, process_one
 
 
@@ -52,6 +62,13 @@ def client(session, test_engine):
     app.dependency_overrides.clear()
 
 
+def _fake_pdf(out_dir, name="resume"):
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target = out_dir / f"{name}.pdf"
+    target.write_bytes(b"%PDF-1.7 fake")
+    return target
+
+
 def test_create_job_from_pasted_text(client, session):
     resp = client.post("/jobs", json={"source": "Senior Engineer at Acme"})
     assert resp.status_code == 201
@@ -86,22 +103,63 @@ def test_run_enqueues_the_job(client, session):
     assert client.fake_redis.pushed == [("tailor:runs", job_id)]
 
 
-def test_pasted_job_runs_through_worker_and_replays_progress(client, session):
+def test_pasted_job_runs_through_worker_and_replays_progress(
+    client,
+    session,
+    monkeypatch,
+):
     """Exercise the same API, queue, worker, checkpoint, and SSE path the run page uses."""
 
     class FakeMessages:
         def parse(self, **kwargs):
             schema = kwargs["output_format"]
-            parsed = (
-                ParsedJD(
+            if schema is ParsedJD:
+                parsed = ParsedJD(
                     company="Acme Robotics",
                     role="Senior Backend Engineer",
                     requirements=["Python", "Postgres"],
                     questions=[],
                 )
-                if schema is ParsedJD
-                else ResearchBrief(summary="Acme Robotics builds warehouse robots.")
-            )
+            elif schema is BulletPlan:
+                parsed = BulletPlan(
+                    rationale="Lattice is the closest match.",
+                    roles=[
+                        PlannedRole(
+                            title="Engineer",
+                            org="Acme",
+                            location="Toronto, ON",
+                            dates="2026",
+                            bullets=[
+                                    PlannedBullet(
+                                        text="Shipped a relay server",
+                                        entry_id=entry_ids[
+                                            "master.md#experience-engineer"
+                                        ],
+                                    )
+                            ],
+                        )
+                    ],
+                    projects=[
+                        PlannedProject(
+                            name="Lattice",
+                            stack="TypeScript",
+                            dates="2026",
+                            bullets=[
+                                PlannedBullet(
+                                    text="Shipped a router",
+                                    entry_id=entry_ids[
+                                        "master.md#projects-lattice"
+                                    ],
+                                )
+                            ],
+                        )
+                    ],
+                    skills=["Languages: Python"],
+                )
+            else:
+                parsed = ResearchBrief(
+                    summary="Acme Robotics builds warehouse robots."
+                )
             return SimpleNamespace(
                 stop_reason="end_turn",
                 parsed_output=parsed,
@@ -133,6 +191,41 @@ def test_pasted_job_runs_through_worker_and_replays_progress(client, session):
                 ],
             )
 
+    sync_chunks(
+        session,
+        FakeEmbedder(),
+        [
+                Chunk(
+                    "Lattice",
+                    "## Projects\n### Lattice - *TypeScript*\n*2026*\n"
+                    "Built a router for agent workflows.",
+                    "master.md#projects-lattice",
+                ),
+                Chunk(
+                    "Engineer",
+                    "## Experience\n### Engineer - Acme (Toronto, ON)\n*2026*\n"
+                    "Shipped a relay server routing tasks across agents.",
+                    "master.md#experience-engineer",
+                ),
+                Chunk(
+                    "Skills",
+                    "## Skills\n- **Languages:** Python, TypeScript\n",
+                    "master.md#skills",
+                ),
+            ],
+        source="master_md",
+        verified=True,
+        ref_prefix="master.md#",
+    )
+    entry_ids = {
+        r.source_ref: str(r.id)
+        for r in session.execute(select(LibraryEntry)).scalars().all()
+    }
+    monkeypatch.setattr(
+        "app.pipeline.nodes.tailor.compile_pdf",
+        lambda tex, out_dir, name="resume": _fake_pdf(out_dir, name),
+    )
+
     created = client.post(
         "/jobs",
         json={"source": "Senior Backend Engineer at Acme Robotics. Requires Python and Postgres."},
@@ -140,12 +233,13 @@ def test_pasted_job_runs_through_worker_and_replays_progress(client, session):
     job_id = created.json()["id"]
     assert client.post(f"/jobs/{job_id}/run").status_code == 202
 
-    assert process_one(session, client.fake_redis, SimpleNamespace(messages=FakeMessages())) is True
+    assert process_one(session, client.fake_redis, SimpleNamespace(messages=FakeMessages()), FakeEmbedder()) is True
 
     checkpoint = client.get(f"/jobs/{job_id}").json()
-    assert checkpoint["status"] == "researched"
+    assert checkpoint["status"] == "drafted"
     assert checkpoint["company"] == "Acme Robotics"
     assert checkpoint["state"]["brief"]["sources"] == ["https://www.anthropic.com/company"]
+    assert checkpoint["state"]["answers"] == []
 
     with client.stream("GET", f"/jobs/{job_id}/events/stream") as response:
         body = "".join(response.iter_text())
@@ -156,11 +250,16 @@ def test_pasted_job_runs_through_worker_and_replays_progress(client, session):
         ("node.finished", "ingest"),
         ("node.started", "research"),
         ("node.finished", "research"),
+        ("node.started", "tailor"),
+        ("node.finished", "tailor"),
+        ("node.started", "draft"),
+        ("node.finished", "draft"),
         ("run.finished", None),
     ]
     finished = [event for event in session.scalars(select(Event).order_by(Event.id)) if event.type == "node.finished"]
     assert all(event.duration_ms is not None for event in finished)
-    assert finished[-1].web_searches == 1
+    research_event = next(event for event in finished if event.node == "research")
+    assert research_event.web_searches == 1
 
 
 def test_run_404s_for_an_unknown_job(client):
@@ -245,3 +344,137 @@ def test_event_stream_ends_with_an_explicit_timeout_frame(client, session, monke
 
     payloads = [json.loads(line[len("data: ") :]) for line in body.splitlines() if line.startswith("data: ")]
     assert [p["type"] for p in payloads] == ["stream.timeout"]
+
+
+def test_artifacts_returns_the_resume_and_the_drafts(client, session):
+    job = Job(status="drafted", source_kind="text", source_value="jd")
+    session.add(job)
+    session.flush()
+    session.add(
+        ResumeVersion(
+            job_id=job.id,
+            plan={
+                "rationale": "Lattice leads",
+                "dropped": [
+                    "numbers not in master.md#projects-lattice (7): ..."
+                ],
+            },
+            tex="\\documentclass{article}",
+            pdf_path=f"{job.id}/resume.pdf",
+        )
+    )
+    session.add(
+        Draft(
+            job_id=job.id,
+            question="Why us?",
+            word_limit=150,
+            answer="Because I build agent tooling.",
+            citations=[
+                {
+                    "claim": "build agent tooling",
+                    "entry_id": "e1",
+                    "source_ref": "master.md#projects-lattice",
+                }
+            ],
+            unsupported_claims=["I have used your product for years"],
+        )
+    )
+    session.commit()
+
+    body = client.get(f"/jobs/{job.id}/artifacts").json()
+
+    assert body["resume"]["rationale"] == "Lattice leads"
+    assert body["resume"]["pdf_available"] is True
+    assert body["resume"]["dropped"]
+    assert body["drafts"][0]["question"] == "Why us?"
+    assert (
+        body["drafts"][0]["citations"][0]["source_ref"]
+        == "master.md#projects-lattice"
+    )
+    assert body["drafts"][0]["unsupported_claims"] == [
+        "I have used your product for years"
+    ]
+
+
+def test_artifacts_is_empty_for_a_job_that_has_not_run(client, session):
+    job = Job(status="saved", source_kind="text", source_value="jd")
+    session.add(job)
+    session.commit()
+
+    body = client.get(f"/jobs/{job.id}/artifacts").json()
+    assert body == {"resume": None, "drafts": []}
+
+
+def test_resume_pdf_404s_when_the_compile_failed(client, session):
+    job = Job(status="drafted", source_kind="text", source_value="jd")
+    session.add(job)
+    session.flush()
+    session.add(
+        ResumeVersion(
+            job_id=job.id,
+            plan={},
+            tex="x",
+            compile_error="! Undefined control sequence.",
+        )
+    )
+    session.commit()
+
+    assert client.get(f"/jobs/{job.id}/resume.pdf").status_code == 404
+
+
+def test_resume_pdf_serves_the_compiled_file(
+    client,
+    session,
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        "app.routes.jobs.settings",
+        type("S", (), {"artifacts_dir": str(tmp_path)})(),
+    )
+    job = Job(status="drafted", source_kind="text", source_value="jd")
+    session.add(job)
+    session.flush()
+    (tmp_path / str(job.id)).mkdir()
+    (tmp_path / str(job.id) / "resume.pdf").write_bytes(b"%PDF-1.7 fake")
+    session.add(
+        ResumeVersion(
+            job_id=job.id,
+            plan={},
+            tex="x",
+            pdf_path=f"{job.id}/resume.pdf",
+        )
+    )
+    session.commit()
+
+    resp = client.get(f"/jobs/{job.id}/resume.pdf")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/pdf"
+    assert resp.content.startswith(b"%PDF")
+
+
+def test_resume_pdf_refuses_a_path_outside_the_artifacts_root(
+    client,
+    session,
+    tmp_path,
+    monkeypatch,
+):
+    """pdf_path is written by our own code, but a traversal guard is cheaper than trusting that."""
+    monkeypatch.setattr(
+        "app.routes.jobs.settings",
+        type("S", (), {"artifacts_dir": str(tmp_path)})(),
+    )
+    job = Job(status="drafted", source_kind="text", source_value="jd")
+    session.add(job)
+    session.flush()
+    session.add(
+        ResumeVersion(
+            job_id=job.id,
+            plan={},
+            tex="x",
+            pdf_path="../../etc/passwd",
+        )
+    )
+    session.commit()
+
+    assert client.get(f"/jobs/{job.id}/resume.pdf").status_code == 404

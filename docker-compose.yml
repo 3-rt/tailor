@@ -20,8 +20,10 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://tailor:tailor@postgres:5432/tailor
       REDIS_URL: redis://redis:6379/0
+      ARTIFACTS_DIR: /srv/artifacts
     env_file: [{ path: .env, required: false }]
     ports: ["8000:8000"]
+    volumes: ["./data/artifacts:/srv/artifacts"]
     depends_on:
       postgres: { condition: service_healthy }
   worker:
@@ -30,7 +32,9 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://tailor:tailor@postgres:5432/tailor
       REDIS_URL: redis://redis:6379/0
+      ARTIFACTS_DIR: /srv/artifacts
     env_file: [{ path: .env, required: false }]
+    volumes: ["./data/artifacts:/srv/artifacts"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_started }

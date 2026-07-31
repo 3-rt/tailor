@@ -5,7 +5,11 @@ from app.db import get_session
 from app.library.chunker import Chunk
 from app.library.embedder import FakeEmbedder
 from app.library.importer import sync_chunks
-from app.library.search import search_library
+from app.library.search import (
+    SearchResult,
+    format_search_results,
+    search_library,
+)
 from app.main import app
 
 
@@ -30,14 +34,16 @@ def seed(session):
 
 def test_vector_overlap_ranks_first(session):
     seed(session)
-    results = search_library(session, FakeEmbedder(), "multi agent orchestration router")
+    results = search_library(
+        session, FakeEmbedder(), "multi agent orchestration router", verified_only=False
+    )
     assert results[0].title == "Lattice"
     assert results[0].verified is True
 
 
 def test_full_text_finds_exact_term(session):
     seed(session)
-    results = search_library(session, FakeEmbedder(), "Stagehand")
+    results = search_library(session, FakeEmbedder(), "Stagehand", verified_only=False)
     assert results[0].title == "Hermes"
 
 
@@ -52,13 +58,13 @@ def test_fts_top_match_survives_many_candidates(session):
         "master.md#target",
     )
     sync_chunks(session, FakeEmbedder(), fillers + [target], source="master_md", verified=True, ref_prefix="master.md#")
-    results = search_library(session, FakeEmbedder(), "telemetry", k=30)
+    results = search_library(session, FakeEmbedder(), "telemetry", k=30, verified_only=False)
     assert any(r.title == "Target" for r in results)
 
 
 def test_k_limits_results(session):
     seed(session)
-    assert len(search_library(session, FakeEmbedder(), "project", k=2)) <= 2
+    assert len(search_library(session, FakeEmbedder(), "project", k=2, verified_only=False)) <= 2
 
 
 def test_search_endpoint_shape(session):
@@ -68,3 +74,111 @@ def test_search_endpoint_shape(session):
     assert resp.status_code == 200
     body = resp.json()
     assert body and {"entry_id", "title", "snippet", "source", "verified", "score"} <= set(body[0])
+
+
+def seed_mixed(session):
+    seed(session)
+    sync_chunks(
+        session,
+        FakeEmbedder(),
+        [
+            Chunk(
+                "Draft Repo",
+                "## Draft Repo\nMulti agent orchestration notes pulled from a public repository.",
+                "o/r/README.md#draft-repo",
+            )
+        ],
+        source="github_repo",
+        verified=False,
+        ref_prefix="o/r/",
+    )
+
+
+def test_verified_only_excludes_unapproved_entries(session):
+    seed_mixed(session)
+    results = search_library(
+        session, FakeEmbedder(), "multi agent orchestration", verified_only=True
+    )
+    assert results, "the verified corpus should still match"
+    assert all(r.verified for r in results)
+    assert all(r.title != "Draft Repo" for r in results)
+
+
+def test_unverified_entries_are_reachable_when_asked_for(session):
+    seed_mixed(session)
+    results = search_library(
+        session, FakeEmbedder(), "multi agent orchestration", k=20, verified_only=False
+    )
+    assert any(r.title == "Draft Repo" for r in results)
+
+
+def test_results_carry_source_ref_and_full_content(session):
+    seed(session)
+    lattice = next(
+        r
+        for r in search_library(
+            session, FakeEmbedder(), "orchestration", verified_only=False
+        )
+        if r.title == "Lattice"
+    )
+    assert lattice.source_ref == "master.md#lattice"
+    assert lattice.content.startswith("## Lattice")
+    assert "DAG workflows" in lattice.content
+
+
+def test_category_filter_applies_before_candidate_limits(session):
+    chunks = [
+        Chunk(
+            f"Role {i}",
+            f"## Experience\n### Engineer {i} - Acme (Toronto, ON)\n*2026*\n"
+            f"Built telemetry pipeline number {i} for production systems.",
+            f"master.md#experience-role-{i}",
+        )
+        for i in range(24)
+    ]
+    chunks.append(
+        Chunk(
+            "Lattice",
+            "## Portfolio\n### Lattice - *TypeScript*\n*2026*\n"
+            "Built the only project entry in this deliberately crowded corpus.",
+            "master.md#portfolio-lattice",
+        )
+    )
+    sync_chunks(
+        session,
+        FakeEmbedder(),
+        chunks,
+        source="master_md",
+        verified=True,
+        ref_prefix="master.md#",
+    )
+
+    results = search_library(
+        session,
+        FakeEmbedder(),
+        "telemetry",
+        k=3,
+        verified_only=True,
+        category="projects",
+    )
+
+    assert [r.title for r in results] == ["Lattice"]
+    assert results[0].category == "projects"
+    assert results[0].details["stack"] == "TypeScript"
+
+
+def test_result_prompt_formatting_has_one_owner():
+    results = [
+        SearchResult(
+            entry_id="e1",
+            source_ref="master.md#projects-lattice",
+            title="Lattice",
+            content="Built a learned router.",
+            source="master_md",
+            verified=True,
+            score=1.0,
+        )
+    ]
+    assert format_search_results(results) == (
+        "[e1] Lattice (master.md#projects-lattice)\nBuilt a learned router."
+    )

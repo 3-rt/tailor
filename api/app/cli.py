@@ -61,12 +61,12 @@ def verify(source: str = typer.Option("", "--source"), entry_id: str = typer.Opt
 
 
 @cli.command("search")
-def search(query: str):
+def search(query: str, verified_only: bool = typer.Option(False, "--verified-only")):
     """Hybrid search over the library."""
     with SessionLocal() as session:
-        for r in search_library(session, get_embedder(), query):
+        for r in search_library(session, get_embedder(), query, verified_only=verified_only):
             flag = "" if r.verified else "  [UNVERIFIED]"
-            typer.echo(f"{r.score:.4f}  {r.title}{flag}")
+            typer.echo(f"{r.score:.4f}  {r.source_ref}  {r.title}{flag}")
 
 
 if __name__ == "__main__":

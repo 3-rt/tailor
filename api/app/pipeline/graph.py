@@ -1,21 +1,43 @@
 import time
+from itertools import pairwise
 
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy.orm import Session
 
 from app.models import Job
+from app.pipeline.deps import NodeDeps
 from app.pipeline.events import record_event, save_checkpoint
+from app.pipeline.nodes.draft import draft_node
 from app.pipeline.nodes.ingest import ingest_node
 from app.pipeline.nodes.research import research_node
+from app.pipeline.nodes.tailor import tailor_node
 from app.pipeline.state import JobState
 
 # Ordered because a resume walks this list and skips whatever the checkpoint already satisfies.
 NODES = [
     ("ingest", lambda state: state.parsed is not None),
     ("research", lambda state: state.brief is not None),
+    ("tailor", lambda state: state.plan is not None),
+    # An empty answers list is a finished draft stage on a posting with no questions, so this tests
+    # for None rather than for truthiness.
+    ("draft", lambda state: state.answers is not None),
 ]
 
-STATUS_AFTER = {"ingest": "researching", "research": "researched"}
+# The status after a node names the stage now in progress, except for the last, which names the
+# finished state.
+STATUS_AFTER = {
+    "ingest": "researching",
+    "research": "tailoring",
+    "tailor": "drafting",
+    "draft": "drafted",
+}
+
+RUNNERS = {
+    "ingest": ingest_node,
+    "research": research_node,
+    "tailor": tailor_node,
+    "draft": draft_node,
+}
 
 
 def _execute_node(
@@ -23,7 +45,7 @@ def _execute_node(
     state: JobState,
     session: Session,
     job: Job,
-    llm_client,
+    deps: NodeDeps,
 ) -> JobState:
     already_done = dict(NODES)[name]
     if already_done(state):
@@ -34,10 +56,10 @@ def _execute_node(
     record_event(session, job.id, "node.started", node=name)
     session.commit()
 
-    runner = {"ingest": ingest_node, "research": research_node}[name]
+    runner = RUNNERS[name]
     started = time.monotonic()
     try:
-        state, usage = runner(state, llm_client)
+        state, usage = runner(state, deps)
     except Exception as exc:
         record_event(
             session,
@@ -71,18 +93,35 @@ def _execute_node(
     return state
 
 
-def build_graph(session: Session, job: Job, llm_client):
-    """Compile the Day 2 graph with its checkpoint and event boundaries."""
+def build_graph(session: Session, job: Job, deps: NodeDeps):
+    """Compile the four-stage graph with its checkpoint and event boundaries.
+
+    Every hop is conditional so a node that reports a failure ends the run instead of handing a
+    half-built state to the next stage.
+    """
     graph = StateGraph(JobState)
-    graph.add_node("ingest", lambda state: _execute_node("ingest", state, session, job, llm_client))
-    graph.add_node("research", lambda state: _execute_node("research", state, session, job, llm_client))
-    graph.add_edge(START, "ingest")
-    graph.add_conditional_edges(
-        "ingest",
-        lambda state: END if state.failed_node is not None else "research",
-        {END: END, "research": "research"},
-    )
-    graph.add_edge("research", END)
+    names = [name for name, _ in NODES]
+    for name in names:
+        graph.add_node(
+            name,
+            lambda state, name=name: _execute_node(
+                name,
+                state,
+                session,
+                job,
+                deps,
+            ),
+        )
+    graph.add_edge(START, names[0])
+    for current, following in pairwise(names):
+        graph.add_conditional_edges(
+            current,
+            lambda state, following=following: (
+                END if state.failed_node is not None else following
+            ),
+            {END: END, following: following},
+        )
+    graph.add_edge(names[-1], END)
     return graph.compile()
 
 
@@ -95,7 +134,7 @@ def _load_state(job: Job) -> JobState:
     return JobState(job_id=str(job.id), source_kind=job.source_kind, source_value=job.source_value)
 
 
-def run_pipeline(session: Session, job: Job, llm_client) -> JobState:
+def run_pipeline(session: Session, job: Job, deps: NodeDeps) -> JobState:
     """Execute the pipeline for one job, checkpointing and emitting an event after every node.
 
     Commits after each node so a crash leaves completed work on disk. Returns the final state; a node that
@@ -105,7 +144,7 @@ def run_pipeline(session: Session, job: Job, llm_client) -> JobState:
     record_event(session, job.id, "run.started", data={"source_kind": job.source_kind})
     session.commit()
 
-    result = build_graph(session, job, llm_client).invoke(state)
+    result = build_graph(session, job, deps).invoke(state)
     state = JobState.model_validate(result)
     if state.failed_node is not None:
         return state

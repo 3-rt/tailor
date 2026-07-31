@@ -1,7 +1,7 @@
 from sqlalchemy import select
 
 from app.config import settings
-from app.models import Event, Job, LibraryEntry
+from app.models import Draft, Event, Job, LibraryEntry, ResumeVersion
 
 
 def test_library_entry_round_trip(session):
@@ -72,3 +72,98 @@ def test_job_state_stores_nested_json(session):
     session.expire(job)
 
     assert job.state["parsed"]["questions"][0]["word_limit"] == 200
+
+
+def test_resume_version_round_trip(session):
+    job = Job(status="tailoring", source_kind="text", source_value="Senior Engineer at Acme")
+    session.add(job)
+    session.flush()
+
+    session.add(
+        ResumeVersion(
+            job_id=job.id,
+            plan={
+                "roles": [
+                    {
+                        "title": "Engineer",
+                        "bullets": [{"text": "Shipped X", "entry_id": "e1"}],
+                    }
+                ]
+            },
+            tex="\\documentclass{article}",
+            pdf_path=f"{job.id}/resume.pdf",
+        )
+    )
+    session.commit()
+
+    row = session.scalars(select(ResumeVersion).where(ResumeVersion.job_id == job.id)).one()
+    assert row.plan["roles"][0]["bullets"][0]["entry_id"] == "e1"
+    assert row.pdf_path.endswith("resume.pdf")
+    assert row.compile_error is None
+
+
+def test_resume_version_records_a_compile_failure_without_a_pdf(session):
+    """A LaTeX failure ships the tex plus the plan and flags it, rather than losing the run."""
+    job = Job(status="drafting", source_kind="text", source_value="jd")
+    session.add(job)
+    session.flush()
+
+    session.add(
+        ResumeVersion(
+            job_id=job.id,
+            plan={},
+            tex="broken",
+            compile_error="! Undefined control sequence.",
+        )
+    )
+    session.commit()
+
+    row = session.scalars(select(ResumeVersion).where(ResumeVersion.job_id == job.id)).one()
+    assert row.pdf_path is None
+    assert "Undefined control sequence" in row.compile_error
+
+
+def test_draft_round_trip(session):
+    job = Job(status="drafted", source_kind="text", source_value="jd")
+    session.add(job)
+    session.flush()
+
+    session.add(
+        Draft(
+            job_id=job.id,
+            question="Why do you want to work here?",
+            word_limit=200,
+            answer="Because I have shipped agent tooling.",
+            citations=[
+                {
+                    "claim": "shipped agent tooling",
+                    "entry_id": "e1",
+                    "source_ref": "master.md#projects-lattice",
+                }
+            ],
+            unsupported_claims=["I have used your product for years"],
+        )
+    )
+    session.commit()
+
+    row = session.scalars(select(Draft).where(Draft.job_id == job.id)).one()
+    assert row.citations[0]["source_ref"] == "master.md#projects-lattice"
+    assert row.unsupported_claims == ["I have used your product for years"]
+    assert row.char_limit is None
+    assert row.over_limit is False
+    assert row.version == 1
+
+
+def test_artifacts_survive_a_job_delete_only_by_cascade(session):
+    job = Job(status="drafted", source_kind="text", source_value="jd")
+    session.add(job)
+    session.flush()
+    session.add(ResumeVersion(job_id=job.id, plan={}, tex="x"))
+    session.add(Draft(job_id=job.id, question="q", answer="a"))
+    session.commit()
+
+    session.delete(job)
+    session.commit()
+
+    assert session.scalars(select(ResumeVersion)).all() == []
+    assert session.scalars(select(Draft)).all() == []

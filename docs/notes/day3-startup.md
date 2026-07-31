@@ -4,7 +4,7 @@
 
 ## The Day 3 plan exists and is approved
 
-`docs/plans/2026-07-30-day3-grounded-generation.md`, approved by Basil on 2026-07-30. **Go read it and execute it.** It opens with a "Start here" section carrying the branch command, the baseline check, and the verified preconditions. Everything you need is in that file; this note is only the handoff record.
+`docs/plans/2026-07-30-day3-grounded-generation.md`, approved by Basil on 2026-07-30, is complete, including its no-mistakes gate and post-gate handoff. `docs/notes/day4-startup.md` owns the final gate outcome and Day 4 prerequisites. Do not rerun Day 3.
 
 Do not re-plan, do not re-brainstorm, and do not ask for approval again.
 
@@ -16,15 +16,15 @@ Do not re-plan, do not re-brainstorm, and do not ask for approval again.
 
 ## How Basil wants Day 3 run
 
-Preserve the day-by-day process: execute the one bounded plan task by task with the protocol that plan defines. Inline in a single session, no subagents, commit at task boundaries, and use the no-mistakes gate once at the end of the day. Optimize for token cost, not speed. He is not watching; if you get blocked, write `docs/notes/day3-blockers.md` and stop rather than improvising.
+Day 3 is complete. Do not begin Day 4 from this note; follow the prerequisites in `docs/notes/day4-startup.md`.
 
 ## Where things stand
 
-Day 2 is complete and merged into `main` at `40acd3c`. The pipeline accepts a pasted job URL or raw text, checkpoints after each node, resumes unfinished work, records token and latency events, and produces a research brief grounded in genuine source URLs.
+Day 3 implementation and close-out are complete on `day3-grounded-generation`. The current product status and common local usage are in `README.md`; the checked plan boxes are the execution record.
 
 Environment is configured and was re-verified on 2026-07-30: `.env` holds working Anthropic, Voyage and GitHub credentials, `core.hooksPath` points at `.githooks`, the `no-mistakes` remote is set, and Docker has roughly 34GB free after a prune that reclaimed 10.76GB (images and build cache only; all `pgdata` volumes were preserved). The Compose stack was left running.
 
-The library is still at Day 2 granularity: 7 coarse `master.md` chunks plus 30 mostly-noise `3-rt/lattice` entries. Task 1 and Task 2 of the plan fix that, and Task 11 re-imports.
+`master.md` has been re-imported as heading-aware leaf chunks with grounding metadata. Filtered entries from `3-rt/lattice` and `3-rt/solpredict` remain unverified and therefore excluded from generation until Basil reviews them.
 
 ## What remains out of scope
 
@@ -32,7 +32,7 @@ Day 3 is limited to the tailor and draft nodes plus the retrieval prerequisites.
 
 ## Basil's action items
 
-None before execution starts. Two land during the day, and the plan's close-out collects them into `docs/notes/day4-startup.md`:
+Two remain before Day 4 begins, and the plan's post-gate handoff collects them into `docs/notes/day4-startup.md`:
 
 - Approve or reject the unverified GitHub library entries imported in Task 11, per entry, with `python -m app.cli verify --id <id>`. Until he does, drafts cite `master.md` only, which is correct rather than a limitation.
 - Merge the PR the gate opens. The agent never merges.

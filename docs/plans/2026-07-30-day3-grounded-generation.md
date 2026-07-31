@@ -126,7 +126,7 @@ Two new rules. A `##` section carrying `###` subsections becomes one chunk per s
 
 Sub-chunk refs are parent-prefixed (`master.md#projects-lattice`, `master.md#backlog-notes-summerhacks-2026`) so a citation names both the section and the subject. Changing the slug scheme changes every `source_ref`, but `sync_chunks` deletes stale refs under the prefix, so the re-import in Task 11 replaces the old rows cleanly rather than orphaning them.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Replace the whole of `api/tests/test_chunker.py` with:
 
@@ -235,12 +235,12 @@ def test_slug_drops_heading_detail_tail():
     assert chunk.source_ref == "master.md#projects-hermes"
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cd api && uv run pytest tests/test_chunker.py -q`
 Expected: the five new tests fail (a single `Projects` chunk, a single `Backlog / Notes` chunk); the five original tests still pass.
 
-- [ ] **Step 3: Rewrite the chunker**
+- [x] **Step 3: Rewrite the chunker**
 
 Replace the whole of `api/app/library/chunker.py` with:
 
@@ -379,12 +379,12 @@ def chunk_markdown(text: str, source_prefix: str) -> list[Chunk]:
     return chunks
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cd api && uv run pytest tests/test_chunker.py -q`
 Expected: PASS, 11 tests.
 
-- [ ] **Step 5: Confirm the real corpus splits the way it should**
+- [x] **Step 5: Confirm the real corpus splits the way it should**
 
 This is a one-off sanity check on Basil's actual content, not a test. Run:
 
@@ -409,7 +409,7 @@ Two results that look wrong and are not, so do not "fix" them:
 
 If you get a materially different count, the chunker does not match what is written above; re-read it against the code in Step 3 rather than tuning the thresholds by trial and error.
 
-- [ ] **Step 6: Full suite, lint, commit**
+- [x] **Step 6: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .
@@ -433,7 +433,7 @@ The connector imported setup documentation rather than engineering substance: `S
 
 The filter matches the chunk's ref slug rather than its title, because after Task 1 a subsection under `## Setup` carries a parent-prefixed slug (`setup-get-the-device-token`) whose own title (`Get the device token`) looks innocuous. Matching the slug catches both the section and everything under it. This filter is a noise reducer, not a safety boundary: the real backstop is that GitHub entries are imported unverified and are not citable until Basil approves them.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `api/tests/test_github.py`:
 
@@ -478,12 +478,12 @@ def test_filter_reaches_subsections_of_a_skipped_section(session):
     assert not any("get-the-device-token" in ref for ref in refs)
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `cd api && uv run pytest tests/test_github.py -q`
 Expected: FAIL, the imported titles include `Prerequisites`, `Step 2` and `Troubleshooting`.
 
-- [ ] **Step 3: Add the filter**
+- [x] **Step 3: Add the filter**
 
 In `api/app/library/github.py`, add `import re` at the top of the imports, then add above `fetch_repo_docs`:
 
@@ -517,12 +517,12 @@ def import_github(
     return sync_chunks(session, embedder, chunks, source="github_repo", verified=False, ref_prefix=f"{repo}/")
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cd api && uv run pytest tests/test_github.py -q`
 Expected: PASS. The pre-existing `test_import_github_is_unverified` still expects `imported == 2`, and the fixture's `Overview` and `Architecture` sections both survive the filter, so it stays green.
 
-- [ ] **Step 5: Full suite, lint, commit**
+- [x] **Step 5: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .
@@ -548,7 +548,7 @@ Three changes, all forced by citations. Results must carry `source_ref`, because
 
 `verified_only` is keyword-only with **no default**. Every call site has to say what it wants. A default here would be a latent bug: the wrong one silently lets an unapproved GitHub entry become a citation in a real application.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `api/tests/test_search.py`:
 
@@ -592,12 +592,12 @@ def test_results_carry_source_ref_and_full_content(session):
 
 Update the two existing calls in that file to pass the new argument: `search_library(session, FakeEmbedder(), "multi agent orchestration router", verified_only=False)`, `search_library(session, FakeEmbedder(), "Stagehand", verified_only=False)`, `search_library(session, FakeEmbedder(), "telemetry", k=30, verified_only=False)` and `search_library(session, FakeEmbedder(), "project", k=2, verified_only=False)`.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cd api && uv run pytest tests/test_search.py -q`
 Expected: FAIL with `TypeError: search_library() got an unexpected keyword argument 'verified_only'`.
 
-- [ ] **Step 3: Rewrite the search module**
+- [x] **Step 3: Rewrite the search module**
 
 Replace the whole of `api/app/library/search.py` with:
 
@@ -685,7 +685,7 @@ def search_library(
     ]
 ```
 
-- [ ] **Step 4: Update the two call sites**
+- [x] **Step 4: Update the two call sites**
 
 In `api/app/main.py`, drop the `from dataclasses import asdict` import and replace `library_search`:
 
@@ -721,12 +721,12 @@ def search(query: str, verified_only: bool = typer.Option(False, "--verified-onl
             typer.echo(f"{r.score:.4f}  {r.source_ref}  {r.title}{flag}")
 ```
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `cd api && uv run pytest tests/test_search.py tests/test_cli.py -q`
 Expected: PASS. `test_search_endpoint_shape` still asserts `snippet`, which the endpoint still emits.
 
-- [ ] **Step 6: Full suite, lint, commit**
+- [x] **Step 6: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .
@@ -753,7 +753,7 @@ git commit -m "feat: search returns source refs and full content, callers state 
 
 Both tables allow many rows per job because a re-run should produce a new version rather than overwrite the last one. There is no duplicate-row hazard on a crash-and-resume: the node flushes its insert and `_execute_node` commits the insert, the checkpoint and the event together, so either all three land or none do.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `api/tests/test_models.py`:
 
@@ -835,12 +835,12 @@ def test_artifacts_survive_a_job_delete_only_by_cascade(session):
 
 Extend the existing `app.models` import at the top of that file to include `Draft` and `ResumeVersion`.
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `cd api && uv run pytest tests/test_models.py -q`
 Expected: FAIL with `ImportError: cannot import name 'ResumeVersion' from 'app.models'`.
 
-- [ ] **Step 3: Add the migration**
+- [x] **Step 3: Add the migration**
 
 Create `api/alembic/versions/0003_resume_versions_and_drafts.py`:
 
@@ -894,7 +894,7 @@ def downgrade() -> None:
     op.drop_table("resume_versions")
 ```
 
-- [ ] **Step 4: Add the models and the artifacts setting**
+- [x] **Step 4: Add the models and the artifacts setting**
 
 Append to `api/app/models.py`:
 
@@ -949,12 +949,12 @@ In `api/tests/conftest.py`, extend the truncate so artifacts do not leak between
         s.execute(text("TRUNCATE library_entries, drafts, resume_versions, events, jobs RESTART IDENTITY CASCADE"))
 ```
 
-- [ ] **Step 5: Run the test to verify it passes**
+- [x] **Step 5: Run the test to verify it passes**
 
 Run: `cd api && uv run pytest tests/test_models.py -q`
 Expected: PASS. The `test_engine` fixture runs `alembic upgrade head`, so `0003` is applied automatically on the first test that touches the database.
 
-- [ ] **Step 6: Confirm the migration also applies to a fresh stack**
+- [x] **Step 6: Confirm the migration also applies to a fresh stack**
 
 ```bash
 cd api && uv run alembic upgrade head 2>&1 | tail -3
@@ -962,7 +962,7 @@ cd api && uv run alembic upgrade head 2>&1 | tail -3
 
 Expected: the `0002 -> 0003` line, or `Running upgrade` output ending clean. If the local dev database is already at head, this is a no-op and that is fine.
 
-- [ ] **Step 7: Full suite, lint, commit**
+- [x] **Step 7: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .
@@ -988,7 +988,7 @@ git commit -m "feat: resume_versions and drafts tables"
 
 This is a pure refactor with no behaviour change, kept as its own task so the review sees a structural diff rather than structure buried inside the tailor node. The tailor and draft nodes need a session, an embedder and a place to write PDFs on top of the model client, and Day 5's memory retrieval will need the session too. Threading four positional arguments through `run_pipeline` and a dispatch table is the shape that goes wrong later, so the nodes take one object now.
 
-- [ ] **Step 1: Add the deps object**
+- [x] **Step 1: Add the deps object**
 
 Create `api/app/pipeline/deps.py`:
 
@@ -1021,7 +1021,7 @@ class NodeDeps:
         return self.session, self.embedder, self.artifacts_dir
 ```
 
-- [ ] **Step 2: Update the two existing nodes**
+- [x] **Step 2: Update the two existing nodes**
 
 In `api/app/pipeline/nodes/ingest.py`, change the signature and the one call inside it:
 
@@ -1033,7 +1033,7 @@ and `parsed, usage = extract(deps.llm, INGEST_PROMPT.format(source=source), Pars
 
 In `api/app/pipeline/nodes/research.py`, change the signature to `def research_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:` and replace both `llm_client` uses with `deps.llm`. Add the same import.
 
-- [ ] **Step 3: Update the graph, the queue and the worker**
+- [x] **Step 3: Update the graph, the queue and the worker**
 
 In `api/app/pipeline/graph.py`, rename the `llm_client` parameter to `deps` in `_execute_node`, `build_graph` and `run_pipeline`, pass `deps` through to the two lambdas, and change `state, usage = runner(state, llm_client)` to `state, usage = runner(state, deps)`. Add `from app.pipeline.deps import NodeDeps` and type the parameters as `deps: NodeDeps`.
 
@@ -1080,7 +1080,7 @@ from app.library.embedder import get_embedder
                 worked = process_one(session, redis_client, llm_client, embedder)
 ```
 
-- [ ] **Step 4: Update the tests mechanically**
+- [x] **Step 4: Update the tests mechanically**
 
 In `api/tests/test_ingest.py` and `api/tests/test_research.py`, add `from app.pipeline.deps import NodeDeps` and rewrite every call site:
 
@@ -1125,12 +1125,12 @@ In `api/tests/test_jobs_api.py`, add `from app.library.embedder import FakeEmbed
     assert process_one(session, client.fake_redis, SimpleNamespace(messages=FakeMessages()), FakeEmbedder()) is True
 ```
 
-- [ ] **Step 5: Run the full suite to verify nothing changed**
+- [x] **Step 5: Run the full suite to verify nothing changed**
 
 Run: `cd api && uv run pytest -q`
 Expected: PASS. This task adds one test and changes no behaviour, so a failure anywhere else means the rename missed a call site.
 
-- [ ] **Step 6: Lint and commit**
+- [x] **Step 6: Lint and commit**
 
 ```bash
 cd api && uv run ruff check .
@@ -1159,7 +1159,7 @@ The template is a vendored copy of `~/Documents/Resumes/Basil_liu_Resume.tex`, w
 
 **Note for the backlog, not for today:** the vendored template carries Basil's real phone number and email. The repo is private, so this is fine now, but it should be parameterized before the repo is ever made public. Record it in `docs/notes/backlog.md` during the close-out; do not build a config layer for it today.
 
-- [ ] **Step 1: Vendor the template**
+- [x] **Step 1: Vendor the template**
 
 ```bash
 mkdir -p api/app/tailor && touch api/app/tailor/__init__.py
@@ -1180,7 +1180,7 @@ diff <(grep -c '' ~/Documents/Resumes/Basil_liu_Resume.tex) <(grep -c '' api/app
 
 Expected: the three marker lines at the three places above. The line counts will differ (that is the point); the `diff` is only there to show you the delta is the removed blocks and nothing else.
 
-- [ ] **Step 2: Add the plan models**
+- [x] **Step 2: Add the plan models**
 
 Append to `api/app/pipeline/state.py`:
 
@@ -1230,7 +1230,7 @@ class BulletPlan(BaseModel):
     dropped: list[str] = Field(default_factory=list)
 ```
 
-- [ ] **Step 3: Write the failing tests**
+- [x] **Step 3: Write the failing tests**
 
 Create `api/tests/test_render.py`:
 
@@ -1354,12 +1354,12 @@ def test_render_refuses_a_plan_with_no_usable_entries():
         render_resume(_plan(projects=[]))
 ```
 
-- [ ] **Step 4: Run the tests to verify they fail**
+- [x] **Step 4: Run the tests to verify they fail**
 
 Run: `cd api && uv run pytest tests/test_render.py -q`
 Expected: FAIL with `ModuleNotFoundError: No module named 'app.tailor.render'`.
 
-- [ ] **Step 5: Write the renderer**
+- [x] **Step 5: Write the renderer**
 
 Create `api/app/tailor/render.py`:
 
@@ -1463,12 +1463,12 @@ def render_resume(plan: BulletPlan, template: Path = TEMPLATE) -> str:
     )
 ```
 
-- [ ] **Step 6: Run the tests to verify they pass**
+- [x] **Step 6: Run the tests to verify they pass**
 
 Run: `cd api && uv run pytest tests/test_render.py -q`
 Expected: PASS, 10 tests.
 
-- [ ] **Step 7: Full suite, lint, commit**
+- [x] **Step 7: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .
@@ -1495,7 +1495,7 @@ git commit -m "feat: vendored resume template and a LaTeX renderer with escaping
 
 The tests skip when `pdflatex` is absent, which is the normal case on Basil's laptop. That is a real coverage gap and it is why the renderer above is tested so heavily and why Task 11 runs a compile inside the container.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `api/tests/test_compile.py`:
 
@@ -1562,12 +1562,12 @@ def test_compile_renders_the_real_template(tmp_path):
     assert out.stat().st_size > 10_000
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail or skip**
+- [x] **Step 2: Run the tests to verify they fail or skip**
 
 Run: `cd api && uv run pytest tests/test_compile.py -q`
 Expected: on a machine without `pdflatex`, 5 skipped. On one with it, FAIL with `ModuleNotFoundError: No module named 'app.tailor.compile'`. Either outcome is fine; do not install TeX Live on the host to make them run.
 
-- [ ] **Step 3: Write the compiler**
+- [x] **Step 3: Write the compiler**
 
 Create `api/app/tailor/compile.py`:
 
@@ -1637,7 +1637,7 @@ def compile_pdf(tex: str, out_dir: Path, name: str = "resume") -> Path:
         return destination
 ```
 
-- [ ] **Step 4: Put a TeX toolchain in the image**
+- [x] **Step 4: Put a TeX toolchain in the image**
 
 In `api/Dockerfile`, insert an apt layer before the `uv` install so the expensive layer caches above the ones that change every build:
 
@@ -1677,7 +1677,7 @@ Create the host directory before the first `docker compose up`, so Docker does n
 mkdir -p data/artifacts
 ```
 
-- [ ] **Step 5: Verify the compile really works in the image**
+- [x] **Step 5: Verify the compile really works in the image**
 
 ```bash
 docker compose build api 2>&1 | tail -5
@@ -1686,7 +1686,7 @@ docker compose run --rm --no-deps api uv run pytest tests/test_compile.py -q 2>&
 
 Expected: 5 passed. If they skip, `pdflatex` did not land in the image and the Dockerfile edit is wrong. If `test_compile_renders_the_real_template` fails, read the `CompileError` message: it is the tail of the pdflatex log and names the missing package or the bad macro.
 
-- [ ] **Step 6: Confirm the compose config still parses**
+- [x] **Step 6: Confirm the compose config still parses**
 
 ```bash
 docker compose config --quiet && echo compose ok
@@ -1695,7 +1695,7 @@ cd api && uv run pytest tests/test_compose.py -q
 
 Expected: `compose ok` and a passing compose test.
 
-- [ ] **Step 7: Full suite, lint, commit**
+- [x] **Step 7: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .
@@ -1720,7 +1720,7 @@ This is where Basil's decision lands in code: the model selects and rewords, and
 
 A LaTeX failure is deliberately not a run failure. Per spec section 5, the `.tex` and the plan are stored with the error and the run continues to drafting.
 
-- [ ] **Step 1: Add the state fields**
+- [x] **Step 1: Add the state fields**
 
 In `api/app/pipeline/state.py`, add three fields to `JobState`, after `brief`:
 
@@ -1731,7 +1731,7 @@ In `api/app/pipeline/state.py`, add three fields to `JobState`, after `brief`:
     resume_compile_error: str | None = None
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `api/tests/test_tailor.py`:
 
@@ -1980,12 +1980,12 @@ def test_tailor_node_requires_a_parsed_jd(session, tmp_path):
         tailor_node(bare, _deps(session, tmp_path))
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `cd api && uv run pytest tests/test_tailor.py -q`
 Expected: FAIL with `ModuleNotFoundError: No module named 'app.pipeline.nodes.tailor'`.
 
-- [ ] **Step 4: Write the node**
+- [x] **Step 4: Write the node**
 
 Create `api/app/pipeline/nodes/tailor.py`:
 
@@ -2158,12 +2158,12 @@ def tailor_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
     ), usage
 ```
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `cd api && uv run pytest tests/test_tailor.py -q`
 Expected: PASS, 11 tests.
 
-- [ ] **Step 6: Full suite, lint, commit**
+- [x] **Step 6: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .
@@ -2188,7 +2188,7 @@ Three behaviours the spec asks for and this node has to actually deliver. A post
 
 All rows are written after every question has been drafted, not as each one finishes. A failure halfway through would otherwise commit half the answers alongside a `failed` status, and the retry would insert them a second time.
 
-- [ ] **Step 1: Add the answer models**
+- [x] **Step 1: Add the answer models**
 
 Append to `api/app/pipeline/state.py`:
 
@@ -2233,7 +2233,7 @@ and one more field on `JobState`, after `resume_compile_error`:
     answers: list[Answer] | None = None
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `api/tests/test_draft.py`:
 
@@ -2470,12 +2470,12 @@ def test_draft_node_requires_a_parsed_jd(session, tmp_path):
         draft_node(bare, _deps(session, tmp_path))
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `cd api && uv run pytest tests/test_draft.py -q`
 Expected: FAIL with `ModuleNotFoundError: No module named 'app.pipeline.nodes.draft'`.
 
-- [ ] **Step 4: Write the node**
+- [x] **Step 4: Write the node**
 
 Create `api/app/pipeline/nodes/draft.py`:
 
@@ -2657,12 +2657,12 @@ def draft_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
     return state.model_copy(update={"answers": answers, "failed_node": None, "error": None}), total
 ```
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `cd api && uv run pytest tests/test_draft.py -q`
 Expected: PASS, 10 tests.
 
-- [ ] **Step 6: Full suite, lint, commit**
+- [x] **Step 6: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .
@@ -2687,7 +2687,7 @@ git commit -m "feat: draft node with per-claim citations and stated limit enforc
 
 The status after a node names the stage now in progress, except for the last node which names the finished state. `researched` therefore stops being produced, but stays in `RUNNABLE` so a Day 2 era job sitting at `researched` can be re-run and continue into tailoring rather than being unclaimable forever.
 
-- [ ] **Step 1: Update the graph tests**
+- [x] **Step 1: Update the graph tests**
 
 In `api/tests/test_graph.py`, extend `_patch_nodes` to cover all four nodes and update the assertions:
 
@@ -2748,12 +2748,12 @@ def test_a_tailor_failure_stops_the_run_before_drafting(session, monkeypatch):
     assert "node.started" not in [e.type for e in events if e.node == "draft"]
 ```
 
-- [ ] **Step 2: Run the graph tests to verify they fail**
+- [x] **Step 2: Run the graph tests to verify they fail**
 
 Run: `cd api && uv run pytest tests/test_graph.py -q`
 Expected: FAIL with `AttributeError: <module 'app.pipeline.graph'> does not have the attribute 'tailor_node'`.
 
-- [ ] **Step 3: Wire the graph**
+- [x] **Step 3: Wire the graph**
 
 In `api/app/pipeline/graph.py`, add the two imports, extend the two tables, and replace `build_graph`:
 
@@ -2819,12 +2819,12 @@ IN_FLIGHT = ("running", "researching", "tailoring", "drafting")
 
 In `api/tests/test_queue.py`, extend `test_recover_orphans_releases_jobs_a_dead_worker_left_in_flight` to seed `tailoring` and `drafting` jobs too and expect `recover_orphans(session) == 4`.
 
-- [ ] **Step 4: Run the graph and queue tests**
+- [x] **Step 4: Run the graph and queue tests**
 
 Run: `cd api && uv run pytest tests/test_graph.py tests/test_queue.py -q`
 Expected: PASS.
 
-- [ ] **Step 5: Write the failing API tests**
+- [x] **Step 5: Write the failing API tests**
 
 Append to `api/tests/test_jobs_api.py`:
 
@@ -2966,12 +2966,12 @@ def _fake_pdf(out_dir, name="resume"):
 
 Add the imports the file now needs: `Chunk`, `FakeEmbedder`, `sync_chunks`, `LibraryEntry`, and `BulletPlan`, `PlannedBullet`, `PlannedProject`, `PlannedRole` from `app.pipeline.state`.
 
-- [ ] **Step 6: Run the API tests to verify they fail**
+- [x] **Step 6: Run the API tests to verify they fail**
 
 Run: `cd api && uv run pytest tests/test_jobs_api.py -q`
 Expected: FAIL with 404s on `/artifacts`, since the routes do not exist yet.
 
-- [ ] **Step 7: Add the two endpoints**
+- [x] **Step 7: Add the two endpoints**
 
 In `api/app/routes/jobs.py`, add `from pathlib import Path` and `from app.config import settings`, extend the existing `from fastapi.responses import StreamingResponse` to `from fastapi.responses import FileResponse, StreamingResponse`, and extend `from app.models import Event, Job` to `from app.models import Draft, Event, Job, ResumeVersion`. Then add the two routes, after `get_job`:
 
@@ -3033,12 +3033,12 @@ def get_resume_pdf(job_id: uuid.UUID, session: Session = Depends(get_session)) -
     return FileResponse(path, media_type="application/pdf", filename=f"resume-{job_id}.pdf")
 ```
 
-- [ ] **Step 8: Run the API tests to verify they pass**
+- [x] **Step 8: Run the API tests to verify they pass**
 
 Run: `cd api && uv run pytest tests/test_jobs_api.py -q`
 Expected: PASS.
 
-- [ ] **Step 9: Show the output on the run page**
+- [x] **Step 9: Show the output on the run page**
 
 In `web/src/app/runs/page.tsx`, add the artifact types, fetch them when the run reaches a terminal event, and render them below the event list.
 
@@ -3135,7 +3135,7 @@ cd web && npx tsc --noEmit && npm run lint 2>&1 | tail -10
 
 Expected: no type errors and no new lint errors.
 
-- [ ] **Step 10: Full suite, lint, commit**
+- [x] **Step 10: Full suite, lint, commit**
 
 ```bash
 cd api && uv run pytest -q && uv run ruff check .
@@ -3155,7 +3155,7 @@ git commit -m "feat: four-stage pipeline with artifact endpoints and run page ou
 
 Everything above is unit-tested against fakes. Fakes cannot tell you that the tailor prompt produces a usable bullet plan, that the plan renders to LaTeX the real template accepts, or that a real posting's questions come back with citations that resolve. This is the task that can actually fail.
 
-- [ ] **Step 1: Rebuild and start the stack**
+- [x] **Step 1: Rebuild and start the stack**
 
 ```bash
 docker compose build api worker 2>&1 | tail -5
@@ -3165,7 +3165,7 @@ docker compose ps
 
 Expected: postgres, redis, api, worker and web all up. The worker runs `alembic upgrade head` before polling, so `0003` applies on boot.
 
-- [ ] **Step 2: Re-import master.md at the new granularity**
+- [x] **Step 2: Re-import master.md at the new granularity**
 
 ```bash
 docker compose exec -T worker python -m app.cli import-master --path /dev/stdin < ~/Documents/Resumes/content/master.md
@@ -3187,7 +3187,7 @@ docker compose exec -T postgres psql -U tailor -d tailor -c \
 
 Expected: per-project and per-job refs like `master.md#projects-lattice`, and a largest entry of 12,151 characters (the BMO job) rather than the old 34,365 character Backlog blob.
 
-- [ ] **Step 3: Re-import the filtered GitHub repos**
+- [x] **Step 3: Re-import the filtered GitHub repos**
 
 ```bash
 docker compose exec -T worker python -m app.cli import-github --repo 3-rt/lattice
@@ -3199,7 +3199,7 @@ Expected: far fewer Lattice entries than the previous 30, with no `Prerequisites
 
 **Do not run `verify` on them.** Auto-ingested entries are not citable until Basil approves them, and approving them yourself would remove the only human gate on the corpus. Copy the `list-unverified` output into the Day 4 startup note as a Basil action item during the close-out.
 
-- [ ] **Step 4: Run one real posting end to end**
+- [x] **Step 4: Run one real posting end to end**
 
 Use a posting with application questions so the draft node actually runs. This costs real Anthropic and Voyage credit; run it **once**.
 
@@ -3232,7 +3232,7 @@ curl -sN --max-time 900 "localhost:8000/jobs/$JOB/events/stream" | grep --line-b
 
 Expect the stream to emit `run.started`, then a started/finished pair for each of `ingest`, `research`, `tailor` and `draft`, then `run.finished`, and close on its own. Each `node.finished` should carry a duration and token counts.
 
-- [ ] **Step 5: Check what the run actually produced**
+- [x] **Step 5: Check what the run actually produced**
 
 ```bash
 docker compose exec -T postgres psql -U tailor -d tailor -c \
@@ -3260,7 +3260,7 @@ docker compose exec -T postgres psql -U tailor -d tailor -c \
 
 Expected: every row `verified = t` and no NULLs. A NULL means a citation points at a ref that does not exist, which is a grounding bug and a blocker.
 
-- [ ] **Step 6: Open the PDF and read it**
+- [x] **Step 6: Open the PDF and read it**
 
 ```bash
 open /tmp/resume.pdf
@@ -3268,11 +3268,11 @@ open /tmp/resume.pdf
 
 House rule, and it matters more here than anywhere else today: this is a document that would go to an employer. Confirm it is one page, that the Experience and Projects sections are populated and correctly formatted, that no bullet is truncated mid-sentence (the tell for an escaping bug), that no stray `\` or `{` shows up in the text, and that the header and Education block are intact. If a bullet claims something Basil did not do, stop and write it into `docs/notes/day3-blockers.md`; that is the failure this whole day exists to prevent.
 
-- [ ] **Step 7: One visual check of the run page**
+- [x] **Step 7: One visual check of the run page**
 
 Load `http://localhost:3000/runs` with the Playwright or Chrome tool, paste the same posting, and take exactly one screenshot after the run finishes. Confirm the resume section, the PDF link, and both drafted answers with their citations render, and that nothing overflows its container. Fix anything obviously broken and move on; Day 4 builds the real review UI.
 
-- [ ] **Step 8: Update the docs**
+- [x] **Step 8: Update the docs**
 
 In `README.md`, extend the pipeline description to four stages and document the new commands and endpoints: `GET /jobs/{id}/artifacts`, `GET /jobs/{id}/resume.pdf`, and the fact that compiled resumes land in `data/artifacts/<job_id>/`. Note that the worker image carries TeX Live and is therefore large.
 
@@ -3291,7 +3291,7 @@ ever made public or handed to anyone outside the project.
 needs a real version per question rather than a column that is always 1.
 ```
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add README.md docs/notes/backlog.md docs/plans/2026-07-30-day3-grounded-generation.md
@@ -3304,13 +3304,13 @@ git commit -m "docs: four-stage pipeline, artifact endpoints, and new backlog it
 
 Do this once all eleven tasks are ticked. It is the last thing you do today.
 
-- [ ] **Commit everything outstanding.** `git status --short` must come back empty. Loose work-in-progress never reaches the gate, so if anything is uncommitted, commit it now with a real message describing what it is.
+- [x] **Commit everything outstanding.** `git status --short` must come back empty. Loose work-in-progress never reaches the gate, so if anything is uncommitted, commit it now with a real message describing what it is.
 
-- [ ] **Confirm the baseline is green before gating:** `cd api && uv run pytest -q && uv run ruff check .`, plus `cd web && npx tsc --noEmit`. Do not start the gate on a red suite; fix it first.
+- [x] **Confirm the baseline is green before gating:** `cd api && uv run pytest -q && uv run ruff check .`, plus `cd web && npx tsc --noEmit`. Do not start the gate on a red suite; fix it first.
 
-- [ ] **Confirm the real end-to-end run happened** (Task 11 steps 4 to 6) and met every item on that bar, especially the compiled PDF and the citation-resolution query. If it did not, that is a blocker, not a thing to gate around.
+- [x] **Confirm the real end-to-end run happened** (Task 11 steps 4 to 6) and met every item on that bar, especially the compiled PDF and the citation-resolution query. If it did not, that is a blocker, not a thing to gate around.
 
-- [ ] **Run the no-mistakes gate.** Invoke the `no-mistakes` skill via the Skill tool (equivalently `/no-mistakes`). Do not hand-roll this as a bare `git push no-mistakes day3-grounded-generation` - the skill runs the full pipeline: AI code review, tests, lint, docs, the push, the PR, and CI. Let it finish.
+- [x] **Run the no-mistakes gate.** Invoke the `no-mistakes` skill via the Skill tool (equivalently `/no-mistakes`). Do not hand-roll this as a bare `git push no-mistakes day3-grounded-generation` - the skill runs the full pipeline: AI code review, tests, lint, docs, the push, the PR, and CI. Let it finish.
 
   Rules from AGENTS.md that apply here, and are not negotiable:
   - **Gate exactly once for the day.** One review run covers the whole day's diff. Do not run it per task, and do not re-run it to see if a finding "went away."
@@ -3318,9 +3318,8 @@ Do this once all eleven tasks are ticked. It is the last thing you do today.
   - **If the gate reports findings, fix them.** Never bypass the gate to avoid a finding, and never use `--no-verify` to get around one. Commit each fix on `day3-grounded-generation` with a `no-mistakes(...)` prefix, matching Day 1 and Day 2.
   - If a finding is genuinely wrong or genuinely out of scope for Day 3, do not silently ignore it: write it into `docs/notes/day3-blockers.md` with your reasoning so Basil can rule on it.
 
-- [ ] **Record the outcome for Basil.** The gate opens a PR. Put its number and URL, plus a one-line summary of any findings and what you did about them, at the top of `docs/notes/day4-startup.md`. He merges it; you do not.
+- [x] **Record the outcome for Basil.** The gate opens a PR. Put its number and URL, plus a one-line summary of any findings and what you did about them, at the top of `docs/notes/day4-startup.md`. He merges it; you do not.
 
-- [ ] **Write `docs/notes/day4-startup.md`** in the same shape as `day3-startup.md`: how the day should be run, current delivery state, what is already configured, what is explicitly out of scope, and what Basil must do before Day 4 starts. Two things belong in his action items specifically: **approving the unverified GitHub entries** from Task 11 step 3 (paste the `list-unverified` output so he can approve or reject per entry, and note that `python -m app.cli verify --id <id>` is the per-entry command), and deciding whether the `plan.dropped` list from the live run points at a prompt problem worth fixing before evals. Append any new deferred findings to `docs/notes/backlog.md` rather than fixing them.
+- [x] **Write `docs/notes/day4-startup.md`** in the same shape as `day3-startup.md`: how the day should be run, current delivery state, what is already configured, what is explicitly out of scope, and what Basil must do before Day 4 starts. Two things belong in his action items specifically: **approving the unverified GitHub entries** from Task 11 step 3 (paste the `list-unverified` output so he can approve or reject per entry, and note that `python -m app.cli verify --id <id>` is the per-entry command), and deciding whether the `plan.dropped` list from the live run points at a prompt problem worth fixing before evals. Append any new deferred findings to `docs/notes/backlog.md` rather than fixing them.
 
-- [ ] **Stop.** Do not begin Day 4. Day plans are written just-in-time, one per day, and Day 4's plan does not exist yet.
-
+- [x] **Stop.** Do not begin Day 4. Day plans are written just-in-time, one per day, and Day 4's plan does not exist yet.

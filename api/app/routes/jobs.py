@@ -1,15 +1,17 @@
 import json
 import time
 import uuid
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.config import settings
 from app.db import get_session, get_session_factory
-from app.models import Event, Job
+from app.models import Draft, Event, Job, ResumeVersion
 from app.queue import enqueue, get_redis
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -63,6 +65,20 @@ def _event_dict(event: Event) -> dict:
     }
 
 
+def _latest_resume(
+    session: Session,
+    job_id: uuid.UUID,
+) -> ResumeVersion | None:
+    return session.scalars(
+        select(ResumeVersion)
+        .where(ResumeVersion.job_id == job_id)
+        .order_by(
+            ResumeVersion.created_at.desc(),
+            ResumeVersion.id.desc(),
+        )
+    ).first()
+
+
 @router.post("", status_code=201)
 def create_job(body: CreateJob, session: Session = Depends(get_session)) -> dict:
     existing = session.scalars(
@@ -88,6 +104,73 @@ def get_job(job_id: uuid.UUID, session: Session = Depends(get_session)) -> dict:
     if job is None:
         raise HTTPException(status_code=404, detail="job not found")
     return _job_dict(job, include_state=True)
+
+
+@router.get("/{job_id}/artifacts")
+def get_artifacts(
+    job_id: uuid.UUID,
+    session: Session = Depends(get_session),
+) -> dict:
+    """The reviewable output of a run: the latest resume plus every drafted answer."""
+    resume = _latest_resume(session, job_id)
+    drafts = session.scalars(
+        select(Draft)
+        .where(Draft.job_id == job_id)
+        .order_by(Draft.created_at, Draft.id)
+    ).all()
+    return {
+        "resume": None
+        if resume is None
+        else {
+            "id": str(resume.id),
+            "rationale": resume.plan.get("rationale"),
+            "dropped": resume.plan.get("dropped", []),
+            "pdf_available": resume.pdf_path is not None,
+            "compile_error": resume.compile_error,
+        },
+        "drafts": [
+            {
+                "id": str(d.id),
+                "question": d.question,
+                "word_limit": d.word_limit,
+                "char_limit": d.char_limit,
+                "answer": d.answer,
+                "citations": d.citations,
+                "unsupported_claims": d.unsupported_claims,
+                "over_limit": d.over_limit,
+            }
+            for d in drafts
+        ],
+    }
+
+
+@router.get("/{job_id}/resume.pdf")
+def get_resume_pdf(
+    job_id: uuid.UUID,
+    session: Session = Depends(get_session),
+) -> FileResponse:
+    """Serve the compiled resume. 404 covers both "never compiled" and "compile failed"."""
+    resume = _latest_resume(session, job_id)
+    if resume is None or resume.pdf_path is None:
+        raise HTTPException(
+            status_code=404,
+            detail="no compiled resume for this job",
+        )
+
+    root = Path(settings.artifacts_dir).resolve()
+    path = (root / resume.pdf_path).resolve()
+    # pdf_path is written by the tailor node, not by a user, but a containment check costs one line
+    # and turns a future bug into a 404 instead of an arbitrary file read.
+    if not path.is_relative_to(root) or not path.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="no compiled resume for this job",
+        )
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        filename=f"resume-{job_id}.pdf",
+    )
 
 
 @router.post("/{job_id}/run", status_code=202)

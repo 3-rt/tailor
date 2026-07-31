@@ -41,6 +41,10 @@ def usage_of(exc: Exception) -> Usage:
     return getattr(exc, "partial_usage", None) or Usage.zero()
 
 
+def add_usage(exc: Exception, usage: Usage) -> Exception:
+    return _with_usage(exc, usage + usage_of(exc))
+
+
 @lru_cache(maxsize=1)
 def get_client() -> anthropic.Anthropic:
     return anthropic.Anthropic(api_key=settings.anthropic_api_key)
