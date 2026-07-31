@@ -54,7 +54,13 @@ def _seed(session) -> dict[str, str]:
 
 
 def _job(session) -> Job:
-    job = Job(status="drafting", source_kind="text", source_value="raw jd")
+    job = Job(
+        status="researched",
+        run_status="running",
+        current_stage="draft",
+        source_kind="text",
+        source_value="raw jd",
+    )
     session.add(job)
     session.flush()
     return job
@@ -442,3 +448,37 @@ def test_draft_node_requires_a_parsed_jd(session, tmp_path):
     bare = JobState(job_id=str(job.id), source_kind="text", source_value="jd")
     with pytest.raises(ValueError, match="parsed JD"):
         draft_node(bare, _deps(session, tmp_path))
+
+
+def test_draft_rerun_increments_each_questions_version(
+    session,
+    tmp_path,
+    answers,
+):
+    ids = _seed(session)
+    job = _job(session)
+    generated = DraftedAnswer(
+        answer="I built Lattice.",
+        citations=[
+            Citation(
+                claim="built Lattice",
+                entry_id=ids["master.md#projects-lattice"],
+            )
+        ],
+    )
+    answers["queue"] = [generated, generated]
+    state = _state(job, [Question(text="What have you built?")])
+    deps = _deps(session, tmp_path)
+
+    first, _ = draft_node(state, deps)
+    session.commit()
+    rerun = first.model_copy(update={"answers": None})
+    draft_node(rerun, deps)
+    session.commit()
+
+    rows = session.scalars(
+        select(Draft)
+        .where(Draft.job_id == job.id)
+        .order_by(Draft.version)
+    ).all()
+    assert [row.version for row in rows] == [1, 2]

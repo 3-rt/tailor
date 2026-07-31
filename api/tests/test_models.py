@@ -77,7 +77,13 @@ def test_job_state_stores_nested_json(session):
 
 
 def test_resume_version_round_trip(session):
-    job = Job(status="tailoring", source_kind="text", source_value="Senior Engineer at Acme")
+    job = Job(
+        status="researched",
+        run_status="running",
+        current_stage="tailor",
+        source_kind="text",
+        source_value="Senior Engineer at Acme",
+    )
     session.add(job)
     session.flush()
 
@@ -106,7 +112,13 @@ def test_resume_version_round_trip(session):
 
 def test_resume_version_records_a_compile_failure_without_a_pdf(session):
     """A LaTeX failure ships the tex plus the plan and flags it, rather than losing the run."""
-    job = Job(status="drafting", source_kind="text", source_value="jd")
+    job = Job(
+        status="researched",
+        run_status="running",
+        current_stage="tailor",
+        source_kind="text",
+        source_value="jd",
+    )
     session.add(job)
     session.flush()
 

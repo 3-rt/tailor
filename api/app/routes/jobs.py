@@ -178,6 +178,10 @@ def run_job(job_id: uuid.UUID, session: Session = Depends(get_session), redis_cl
     job = session.get(Job, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="job not found")
+    # Queuing is the only thing that makes a run claimable, so the lifecycle moves before the push.
+    job.run_status = "queued"
+    job.current_stage = None
+    session.commit()
     enqueue(redis_client, str(job.id))
     return {"id": str(job.id), "queued": True}
 

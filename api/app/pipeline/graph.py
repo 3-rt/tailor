@@ -23,15 +23,6 @@ NODES = [
     ("draft", lambda state: state.answers is not None),
 ]
 
-# The status after a node names the stage now in progress, except for the last, which names the
-# finished state.
-STATUS_AFTER = {
-    "ingest": "researching",
-    "research": "tailoring",
-    "tailor": "drafting",
-    "draft": "drafted",
-}
-
 RUNNERS = {
     "ingest": ingest_node,
     "research": research_node,
@@ -53,6 +44,8 @@ def _execute_node(
         session.commit()
         return state
 
+    job.current_stage = name
+    session.flush()
     record_event(session, job.id, "node.started", node=name)
     session.commit()
 
@@ -61,6 +54,8 @@ def _execute_node(
     try:
         state, usage = runner(state, deps)
     except Exception as exc:
+        job.run_status = "failed"
+        job.current_stage = name
         record_event(
             session,
             job.id,
@@ -74,7 +69,12 @@ def _execute_node(
     duration_ms = int((time.monotonic() - started) * 1000)
 
     if state.failed_node is not None:
-        save_checkpoint(session, state, status="failed")
+        # The board keeps the last milestone the stored data actually supports; only the run
+        # lifecycle records the failure, so a retry resumes without losing application progress.
+        job.state = state.model_dump(mode="json")
+        job.run_status = "failed"
+        job.current_stage = name
+        session.flush()
         record_event(
             session,
             job.id,
@@ -87,7 +87,7 @@ def _execute_node(
         session.commit()
         return state
 
-    save_checkpoint(session, state, status=STATUS_AFTER[name])
+    save_checkpoint(session, state, completed_stage=name)
     record_event(session, job.id, "node.finished", node=name, usage=usage, duration_ms=duration_ms)
     session.commit()
     return state
@@ -149,7 +149,8 @@ def run_pipeline(session: Session, job: Job, deps: NodeDeps) -> JobState:
     if state.failed_node is not None:
         return state
 
-    save_checkpoint(session, state, status=STATUS_AFTER[NODES[-1][0]])
+    job.run_status = "completed"
+    job.current_stage = None
     record_event(session, job.id, "run.finished")
     session.commit()
     return state

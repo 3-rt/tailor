@@ -73,13 +73,27 @@ def record_event(
     return event
 
 
-def save_checkpoint(session: Session, state: JobState, status: str) -> None:
-    """Write the whole state back to jobs.state so a crashed run resumes at the failed node."""
+# The board only records the two milestones a user can act on. Ingest and tailor are execution
+# detail: they show up in run_status and current_stage, never in the application column.
+BOARD_AFTER = {
+    "research": "researched",
+    "draft": "drafted",
+}
+
+
+def save_checkpoint(
+    session: Session,
+    state: JobState,
+    completed_stage: str,
+) -> None:
+    """Persist graph state and advance only the durable board milestones."""
     job = session.get(Job, uuid.UUID(state.job_id))
     if job is None:
         raise ValueError(f"job {state.job_id} not found")
     job.state = state.model_dump(mode="json")
-    job.status = status
+    job.current_stage = None
+    if completed_stage in BOARD_AFTER:
+        job.status = BOARD_AFTER[completed_stage]
     if state.parsed is not None:
         job.company = state.parsed.company
         job.role = state.parsed.role

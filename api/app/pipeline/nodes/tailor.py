@@ -25,6 +25,7 @@ from app.pipeline.state import (
 )
 from app.tailor.compile import CompileError, compile_pdf
 from app.tailor.render import render_resume
+from app.versions import next_version
 
 RETRIEVAL_K = 12
 MAX_REQUIREMENTS_IN_QUERY = 12
@@ -599,10 +600,22 @@ def tailor_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
             update={"failed_node": "tailor", "error": reason}
         ), usage + usage_of(exc)
 
+    # Numbered before compiling so the PDF filename is unique per version and a re-run can never
+    # overwrite the resume a reviewer is looking at.
+    version = next_version(
+        session,
+        ResumeVersion,
+        ResumeVersion.job_id == uuid.UUID(state.job_id),
+    )
+
     pdf_path: str | None = None
     compile_error: str | None = None
     try:
-        pdf = compile_pdf(tex, artifacts_dir / str(state.job_id))
+        pdf = compile_pdf(
+            tex,
+            artifacts_dir / str(state.job_id),
+            name=f"resume-v{version}",
+        )
         pdf_path = str(pdf.relative_to(artifacts_dir))
     except CompileError as exc:
         compile_error = str(exc)
@@ -610,6 +623,7 @@ def tailor_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
     session.add(
         ResumeVersion(
             job_id=uuid.UUID(state.job_id),
+            version=version,
             plan=plan.model_dump(mode="json"),
             tex=tex,
             pdf_path=pdf_path,

@@ -76,7 +76,13 @@ def _seed(session) -> dict[str, str]:
 
 
 def _job(session) -> Job:
-    job = Job(status="tailoring", source_kind="text", source_value="raw jd")
+    job = Job(
+        status="researched",
+        run_status="running",
+        current_stage="tailor",
+        source_kind="text",
+        source_value="raw jd",
+    )
     session.add(job)
     session.flush()
     return job
@@ -192,7 +198,7 @@ def test_tailor_node_produces_a_plan_and_a_stored_resume(
 
     assert state.failed_node is None
     assert state.plan.projects[0].name == "Lattice"
-    assert state.resume_pdf_path == f"{job.id}/resume.pdf"
+    assert state.resume_pdf_path == f"{job.id}/resume-v1.pdf"
     assert usage.input_tokens == 10
 
     row = session.scalars(
@@ -857,3 +863,39 @@ def test_tailor_node_requires_a_parsed_jd(session, tmp_path):
     bare = JobState(job_id=str(job.id), source_kind="text", source_value="jd")
     with pytest.raises(ValueError, match="parsed JD"):
         tailor_node(bare, _deps(session, tmp_path))
+
+
+def test_tailor_rerun_keeps_numbered_resume_versions(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](_plan(ids))
+    state = _state(job)
+
+    first, _ = tailor_node(state, _deps(session, tmp_path))
+    session.commit()
+    patched["set_plan"](_plan(ids))
+    rerun = first.model_copy(
+        update={
+            "plan": None,
+            "resume_pdf_path": None,
+            "resume_compile_error": None,
+            "answers": None,
+        }
+    )
+    tailor_node(rerun, _deps(session, tmp_path))
+    session.commit()
+
+    rows = session.scalars(
+        select(ResumeVersion)
+        .where(ResumeVersion.job_id == job.id)
+        .order_by(ResumeVersion.version)
+    ).all()
+    assert [row.version for row in rows] == [1, 2]
+    assert [row.pdf_path for row in rows] == [
+        f"{job.id}/resume-v1.pdf",
+        f"{job.id}/resume-v2.pdf",
+    ]

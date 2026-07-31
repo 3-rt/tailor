@@ -14,12 +14,6 @@ from app.pipeline.graph import run_pipeline
 
 QUEUE_KEY = "tailor:runs"
 PROCESSING_KEY = "tailor:runs:processing"
-# `researched` is no longer produced by the pipeline, but Day 2 era rows hold it and have to stay
-# claimable so a re-run continues them into tailoring rather than stranding them.
-RUNNABLE = ("saved", "failed", "researched", "drafted")
-# Statuses a job only holds while a worker is actively running it: claim() sets `running`, and
-# save_checkpoint sets one of the stage names between nodes.
-IN_FLIGHT = ("running", "researching", "tailoring", "drafting")
 
 # How long one blocking pop waits on the server for a job to arrive.
 BLOCK_SECONDS = 5
@@ -65,10 +59,10 @@ def recover_pending(redis_client) -> int:
 
 
 def claim(session: Session, job_id: str) -> Job | None:
-    """Take ownership of a job by moving it to `running`.
+    """Claim one queued pipeline run without mutating its board column.
 
-    This is the idempotency key for the whole pipeline: a job already running is not claimable, so a
-    duplicate queue entry is a no-op rather than a second concurrent run.
+    This is the idempotency key for the whole pipeline: only a run someone explicitly queued is
+    claimable, so a duplicate queue entry is a no-op rather than a second concurrent run.
     """
     try:
         pk = uuid.UUID(job_id)
@@ -76,31 +70,38 @@ def claim(session: Session, job_id: str) -> Job | None:
         return None
 
     job = session.get(Job, pk, with_for_update=True)
-    if job is None or job.status not in RUNNABLE:
+    if job is None or job.run_status != "queued":
         return None
-    job.status = "running"
+    job.run_status = "running"
+    job.current_stage = None
     session.flush()
     return job
 
 
 def recover_orphans(session: Session) -> int:
-    """Release jobs a dead worker left mid-run. Returns how many were recovered.
+    """Mark runs owned by a dead worker retryable while preserving board state.
 
-    A SIGKILL, an OOM, or a container restart skips process_one's failure handler, so the row keeps an
-    in-flight status that claim() will never accept again and only a manual database edit could clear.
-    This deployment runs a single worker, and that is what makes the sweep safe: when the worker boots,
-    no run is in progress, so every in-flight row belongs to a process that is already gone. Widening
-    RUNNABLE instead would defeat claim(), which exists to stop a job from running twice at once.
-
-    `failed` is already retryable through the existing path, and the checkpoint in jobs.state survives,
-    so the retry resumes at the node that was interrupted rather than starting over.
+    A SIGKILL, an OOM, or a container restart skips process_one's failure handler, so the row keeps a
+    `running` lifecycle that claim() will never accept again and only a manual database edit could
+    clear. This deployment runs a single worker, and that is what makes the sweep safe: when the
+    worker boots, no run is in progress, so every running row belongs to a process that is already
+    gone. The checkpoint in jobs.state survives, so a re-queued run resumes at the node that was
+    interrupted rather than starting over.
     """
-    orphans = session.scalars(select(Job).where(Job.status.in_(IN_FLIGHT))).all()
+    orphans = session.scalars(
+        select(Job).where(Job.run_status == "running")
+    ).all()
     for job in orphans:
-        job.status = "failed"
+        job.run_status = "failed"
         # The SSE contract is that a run always ends on a terminal frame, and this is the moment the
         # interrupted run is known to be over, so a stream still open on it can stop waiting.
-        record_event(session, job.id, "run.failed", data={"error": "worker restarted mid-run"})
+        record_event(
+            session,
+            job.id,
+            "run.failed",
+            node=job.current_stage,
+            data={"error": "worker restarted mid-run"},
+        )
     session.commit()
     return len(orphans)
 
@@ -131,7 +132,7 @@ def process_one(session: Session, redis_client, llm_client, embedder) -> bool:
         session.rollback()
         stuck = session.get(Job, job.id)
         if stuck is not None:
-            stuck.status = "failed"
+            stuck.run_status = "failed"
             session.commit()
         acknowledge(redis_client, job_id)
         raise

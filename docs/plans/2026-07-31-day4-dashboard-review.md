@@ -547,7 +547,7 @@ git commit -m "feat: add review workflow and memory persistence"
 - Consumes: `JobState`, ordered `NODES`, `ResumeVersion`, `Draft`, and the single-worker claim invariant.
 - Produces: `invalidate_from(job: Job, stage: Stage) -> JobState`, `next_version(session, model, *filters) -> int`, worker claims based on `run_status`, and immutable PDF names `resume-v{version}.pdf`.
 
-- [ ] **Step 1: Write the failing invalidation and lifecycle tests**
+- [x] **Step 1: Write the failing invalidation and lifecycle tests**
 
 Create `api/tests/test_rerun.py`:
 
@@ -710,7 +710,7 @@ def test_tailor_rerun_keeps_numbered_resume_versions(
 
 Update the existing tailor success assertion from `resume.pdf` to `resume-v1.pdf`.
 
-- [ ] **Step 2: Run the focused tests to verify they fail**
+- [x] **Step 2: Run the focused tests to verify they fail**
 
 Run:
 
@@ -720,7 +720,7 @@ cd api && uv run pytest tests/test_rerun.py tests/test_graph.py tests/test_queue
 
 Expected: import failure for `app.pipeline.rerun`, then lifecycle and version assertions fail against the Day 3 behavior.
 
-- [ ] **Step 3: Atomically switch and constrain board and run statuses**
+- [x] **Step 3: Atomically switch and constrain board and run statuses**
 
 Create `api/alembic/versions/0006_board_run_status.py`:
 
@@ -825,7 +825,7 @@ cd api && uv run alembic upgrade head
 
 Expected: migration `0006` applies. The focused tests still fail until the runtime changes below land in this same task.
 
-- [ ] **Step 4: Add dependency-aware checkpoint invalidation**
+- [x] **Step 4: Add dependency-aware checkpoint invalidation**
 
 Create `api/app/pipeline/rerun.py`:
 
@@ -904,7 +904,7 @@ def invalidate_from(job: Job, stage: Stage) -> JobState:
     return state
 ```
 
-- [ ] **Step 5: Split checkpoint milestones from run lifecycle**
+- [x] **Step 5: Split checkpoint milestones from run lifecycle**
 
 In `api/app/pipeline/events.py`, replace `save_checkpoint` with:
 
@@ -967,7 +967,7 @@ At the end of `run_pipeline`, replace the terminal checkpoint call with:
 
 Do not change `NODES`, `RUNNERS`, graph edges, node prompts, retrieval, or grounding validation.
 
-- [ ] **Step 6: Claim work by run lifecycle rather than board status**
+- [x] **Step 6: Claim work by run lifecycle rather than board status**
 
 In `api/app/queue.py`, remove `RUNNABLE` and `IN_FLIGHT`. Replace `claim` and `recover_orphans`:
 
@@ -1008,7 +1008,7 @@ def recover_orphans(session: Session) -> int:
 
 In the `process_one` exception fallback, set `stuck.run_status = "failed"` rather than changing its board status.
 
-- [ ] **Step 7: Number generated rows and keep every PDF**
+- [x] **Step 7: Number generated rows and keep every PDF**
 
 Create `api/app/versions.py`:
 
@@ -1061,7 +1061,7 @@ Compile with:
 
 Pass `version=version` into `ResumeVersion`. The existing Day 3 `resume.pdf` remains valid for version 1; only newly generated versions use unique filenames.
 
-- [ ] **Step 8: Run the lifecycle and version tests**
+- [x] **Step 8: Run the lifecycle and version tests**
 
 Run:
 
@@ -1071,7 +1071,7 @@ cd api && uv run pytest tests/test_rerun.py tests/test_events.py tests/test_mode
 
 Expected: all focused tests pass.
 
-- [ ] **Step 9: Run the task boundary checks**
+- [x] **Step 9: Run the task boundary checks**
 
 Run:
 
@@ -1082,7 +1082,7 @@ cd ../web && npm run lint && npx tsc --noEmit
 
 Expected: all commands pass.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add api/alembic/versions/0006_board_run_status.py api/app/pipeline/rerun.py api/app/versions.py api/app/pipeline/events.py api/app/pipeline/graph.py api/app/pipeline/nodes/draft.py api/app/pipeline/nodes/tailor.py api/app/queue.py api/tests/test_rerun.py api/tests/test_events.py api/tests/test_models.py api/tests/test_graph.py api/tests/test_queue.py api/tests/test_draft.py api/tests/test_tailor.py docs/plans/2026-07-31-day4-dashboard-review.md
