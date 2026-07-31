@@ -1,16 +1,16 @@
 # Day 5 startup and handoff
 
-**Day 4 PR:** to be recorded here once the no-mistakes gate opens it.
+**Day 4 PR:** [#4](https://github.com/3-rt/tailor/pull/4), merged into `main` as `91a6fde` on 2026-07-31. The no-mistakes gate raised one finding: two simultaneous answer saves could both pass the stale-write check because the draft row was never locked before reading its latest edit, so one accepted edit would be silently superseded instead of rejected with a 409. Basil chose to fix it, and the gate serialized the save path with a row lock and added a regression test; no findings remain. The repo has no GitHub Actions workflows, so PRs carry no status checks; verification is the gate's own run plus the local suites recorded below.
 
 ## How Basil wants Day 5 run
 
-Do not begin Day 5 until Basil has reviewed and merged the Day 4 PR. Start from the merged `main`, use the writing-plans workflow to write the Day 5 implementation plan just in time, get Basil's approval, then execute that approved plan with its review checkpoints. Do not rerun Day 4.
+Day 4 is merged and closed out. Start from `main`, use the writing-plans workflow to write the Day 5 implementation plan just in time, get Basil's approval, then execute that approved plan with its review checkpoints. Do not rerun Day 4.
 
 Day 5 is the memory retrieval and MCP day. Preserve the verified-only grounding boundary, the four-stage pipeline, and the Day 4 separation between application status and worker lifecycle.
 
 ## Where things stand
 
-Day 4 is complete on `day4-dashboard-review`. The bare run page is gone. Tailor now opens on a responsive seven-column application board, and every job has a review dossier where the research brief, the resume bullet plan with its verified evidence, and every generated answer can be inspected and edited.
+Day 4 is complete and merged to `main`. The bare run page is gone. Tailor now opens on a responsive seven-column application board, and every job has a review dossier where the research brief, the resume bullet plan with its verified evidence, and every generated answer can be inspected and edited.
 
 `jobs.status` is now purely the durable application board state and is constrained to `saved`, `researched`, `drafted`, `in_review`, `ready`, `submitted`, and `replied`. Worker ownership lives in the new `run_status` and `current_stage` columns, so a failed or interrupted run no longer rewinds application progress and a card sitting in review no longer blocks a re-run. Only a run explicitly marked `queued` is claimable, which is what keeps a duplicate queue entry from starting a second concurrent run.
 
@@ -20,7 +20,7 @@ A saved answer edit is authoritative user input: it rejects stale browser state 
 
 ### Test and verification counts
 
-- 289 backend tests pass (`cd api && uv run pytest -q`), Ruff clean.
+- 290 backend tests pass (`cd api && uv run pytest -q`), Ruff clean.
 - 12 Playwright cases pass (`cd web && npm run test:e2e`), ESLint and `tsc --noEmit` clean, `npm run build` succeeds.
 - Migrations `0005`, `0006`, and `0007` are applied; the Compose database reports `0007`.
 
@@ -34,7 +34,7 @@ The second answer ("What is something you have learned recently outside of work?
 
 ## What is already configured
 
-`.env` holds working Anthropic, Voyage and GitHub credentials. `core.hooksPath` points at `.githooks`, and the `no-mistakes` remote is configured. The Compose stack was rebuilt from this branch and left running: API on `http://localhost:8000`, web on `http://localhost:3000`, Postgres on 5432, Redis on 6379. The worker applies migrations before consuming work, and both API and worker images contain TeX Live for `pdflatex`.
+`.env` holds working Anthropic, Voyage and GitHub credentials. `core.hooksPath` points at `.githooks`, and the `no-mistakes` remote is configured. The Compose stack was rebuilt from the Day 4 code and left running: API on `http://localhost:8000`, web on `http://localhost:3000`, Postgres on 5432, Redis on 6379. The worker applies migrations before consuming work, and both API and worker images contain TeX Live for `pdflatex`.
 
 The library still holds 31 verified `master.md` entries and 88 unverified GitHub entries. Generation continues to exclude every unverified entry, and one active memory exists.
 
@@ -47,10 +47,9 @@ The library still holds 31 verified `master.md` entries and 88 unverified GitHub
 
 ## What remains out of scope
 
-Do not implement Day 5 from this note; its detailed plan must be written and approved just in time. Evals, judge calibration, retrieval evals, Langfuse, and CI eval gates remain Day 6. AWS or Railway deployment, Gmail, scheduling, auto-apply, and the demo remain Day 7. Deferred non-blocking findings live in `docs/notes/backlog.md`; three new ones were added on Day 4.
+Do not implement Day 5 from this note; its detailed plan must be written and approved just in time. Evals, judge calibration, retrieval evals, Langfuse, and CI eval gates remain Day 6. AWS or Railway deployment, Gmail, scheduling, auto-apply, and the demo remain Day 7. Deferred non-blocking findings live in `docs/notes/backlog.md`; four new ones were added on Day 4.
 
 ## Basil's action items
 
-1. Review and merge the Day 4 PR. The agent does not merge it.
-2. Read the extracted memory above and deactivate it in the review ledger if it does not match how you actually want future answers written. It is display-only until Day 5 wires retrieval, so this is the cheap moment to correct it.
-3. Optional, unchanged from Day 4: the 88 GitHub entries remain unverified and are correctly excluded from generation. Verify any you want cited with `python -m app.cli verify --id <id>`. This is not a Day 5 blocker.
+1. Read the extracted memory above and deactivate it in the review ledger if it does not match how you actually want future answers written. It is display-only until Day 5 wires retrieval, so this is the cheap moment to correct it.
+2. Optional, unchanged from Day 4: the 88 GitHub entries remain unverified and are correctly excluded from generation. Verify any you want cited with `python -m app.cli verify --id <id>`. This is not a Day 5 blocker.

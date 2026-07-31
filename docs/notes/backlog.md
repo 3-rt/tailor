@@ -28,6 +28,10 @@ Seven 17rem columns need about 1900px, so at 1440px the Submitted and Replied co
 
 `pipeline-board.tsx` and `job-review.tsx` each carry one `eslint-disable-next-line react-hooks/set-state-in-effect` on their initial `void load()`. Every setState inside `load` runs after an await, but the rule cannot see through the async boundary. Both are polling clients, so they cannot move to a server component. Remove the suppressions if React or Next ships a data-loading primitive that fits a polling client.
 
+## Starlette TestClient httpx deprecation (cosmetic, forced by a Starlette major bump)
+
+The backend suite emits one `StarletteDeprecationWarning`: `starlette.testclient` wants `httpx2` rather than `httpx`. Pre-existing, not a failure, and the whole suite is green with it. Swapping the HTTP client is a dependency change that deserves its own isolated diff rather than riding along with a feature day.
+
 ## Host and container both npm install into web/node_modules (developer hazard)
 
 The `web` service bind-mounts `./web` and runs `npm install` on every start, so a host-side `npm install` racing a container restart can leave the tree half-installed, and deleting `web/.next` under a running dev server corrupts the Turbopack cache. Both cost real time on Day 4. Fix by giving the container an anonymous volume for `node_modules`, or by not running `next dev` in Compose at all once the app is deployed elsewhere.
