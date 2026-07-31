@@ -26,7 +26,7 @@ Note the Voyage account has no payment method, so it sits below Tier 1 and throt
 
 ## What is deliberately not today's work
 
-`docs/notes/backlog.md` holds five real findings that are **out of scope for Day 2**: the library chunker granularity problem, master.md pruning, GitHub connector relevance filtering plus adding `3-rt/solpredict`, the silent library wipe on an unreachable private repo, and ruff format adoption. Two of them are forced by Day 3. Do not fix them today, and do not let them pull focus. If you find a sixth, append it to that file rather than acting on it.
+`docs/notes/backlog.md` owns the current deferred findings. This Day 2 handoff is a historical record, not a current backlog inventory.
 
 ## Basil's action items
 

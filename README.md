@@ -2,9 +2,9 @@
 
 A job-application copilot with a personal memory: paste a job link, an agent researches the company, tailors a LaTeX resume from a verified experience library, and drafts grounded application answers; a human reviews everything, and the system learns voice and preference rules from every edit.
 
-**Status: Day 3 of 7 implemented (2026-07-30).** The checkpointed pipeline now runs four stages: ingest the posting, research the company, tailor and compile an entry-grounded resume, then draft cited answers for every application question. Jobs run on the Redis worker, persist usage and latency events, resume from completed stages, and stream replayable progress plus reviewable artifacts to `/runs`.
+**Status: Day 3 of 7 implemented (2026-07-30).** The checkpointed pipeline now runs four stages: ingest the posting, research the company, tailor and compile an entry-grounded resume, then draft cited answers for every application question. Jobs run on the Redis worker, persist usage and latency events, resume from completed stages, stream replayable progress, and expose reviewable artifacts on `/runs`. Tailoring uses verified-only, category-supplemented retrieval and preserves source-backed metadata and numbers; drafting accepts citations only from retrieved verified entries and checks stated word or character limits.
 
-For local use, copy `.env.example` to `.env`, provide the API keys, run `docker compose up --build`, then open `http://localhost:3000/runs` and paste a job URL or full posting. The API and worker image includes TeX Live so it can compile the vendored pdfTeX resume template; the image is intentionally large as a result.
+For local use, copy `.env.example` to `.env`, provide the API keys, run `docker compose up --build`, then open `http://localhost:3000/runs` and paste a job URL or full posting. The API and worker images include TeX Live so they can compile the vendored pdfTeX resume template; the images are intentionally large as a result.
 
 Library management runs inside the worker:
 
