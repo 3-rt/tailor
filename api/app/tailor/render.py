@@ -23,6 +23,8 @@ _ESCAPES = {
     "}": r"\}",
     "~": r"\textasciitilde{}",
     "^": r"\textasciicircum{}",
+    "<": r"\textless{}",
+    ">": r"\textgreater{}",
 }
 # A url is handed to \href unescaped, so only a conservative shape gets through. Anything else loses
 # its link rather than breaking the compile or smuggling markup into the document.

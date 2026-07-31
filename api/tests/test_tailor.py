@@ -34,7 +34,7 @@ BMO = """## Experience
 
 *(Update: BMO end date changed to "Present".)*
 
-Built 3 automated detection pipelines over database query logs, correlated 12 security events, and tagged roughly 800 databases with a config-as-code playbook.
+Built 3 automated detection pipelines over database query logs, correlated 12 security events, and tagged roughly 800 databases with a config-as-code playbook. Pipeline flagged 17 operational events. Processed approximate 500 requests. Flagged greater than 20 alerts.
 """
 SKILLS = """## Skills
 - **Languages:** TypeScript, Python, C\\#
@@ -540,6 +540,8 @@ def test_tailor_node_drops_a_number_moved_to_an_unrelated_owner(
 @pytest.mark.parametrize(
     ("text", "qualifier"),
     [
+        ("Processed approximate 500 requests", "approximate"),
+        ("Flagged greater than 20 alerts", "lower-exclusive"),
         ("Reached ≈0.72 test R2", "approximate"),
         ("Processed >1 database", "lower-exclusive"),
         ("Maintained ≥99.9% uptime", "lower-inclusive"),
@@ -547,8 +549,90 @@ def test_tailor_node_drops_a_number_moved_to_an_unrelated_owner(
         ("Allowed ≤10 retries", "upper-inclusive"),
     ],
 )
-def test_numeric_claims_preserve_symbolic_qualifiers(text, qualifier):
+def test_numeric_claims_preserve_word_and_symbolic_qualifiers(text, qualifier):
     assert _numeric_claims(text)[0].qualifier == qualifier
+
+
+@pytest.mark.parametrize(
+    "role_bullet",
+    [
+        "Processed 500 requests",
+        "Flagged 20 alerts",
+    ],
+)
+def test_tailor_node_drops_a_number_that_loses_a_word_qualifier(
+    session,
+    tmp_path,
+    patched,
+    role_bullet,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](_plan(ids, role_bullet=role_bullet))
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node == "tailor"
+    assert "numeric claims" in state.error
+
+
+def test_tailor_node_drops_a_number_with_an_incompatible_relation(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](
+        _plan(
+            ids,
+            role_bullet="Pipeline handled 17 operational events",
+        )
+    )
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node == "tailor"
+    assert "numeric claims" in state.error
+
+
+def test_tailor_node_drops_a_number_that_loses_its_owner(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](
+        _plan(
+            ids,
+            role_bullet="Flagged 17 operational events",
+        )
+    )
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node == "tailor"
+    assert "numeric claims" in state.error
+
+
+def test_tailor_node_keeps_a_number_with_its_relation_and_owner(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    patched["set_plan"](
+        _plan(
+            ids,
+            role_bullet="Pipeline flagged 17 operational events",
+        )
+    )
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node is None
 
 
 def test_tailor_node_drops_an_approximation_rendered_as_exact(
@@ -601,7 +685,10 @@ def test_tailor_node_keeps_a_number_the_source_entry_contains(
     patched["set_plan"](
         _plan(
             ids,
-            project_bullet="Shipped a router covered by 240+ automated tests",
+            project_bullet=(
+                "Built an agent orchestration platform with a Thompson "
+                "Sampling router and 240+ automated tests"
+            ),
         )
     )
 

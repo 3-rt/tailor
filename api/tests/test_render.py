@@ -52,13 +52,22 @@ def test_escape_does_not_double_escape_a_backslash():
 
 def test_escape_normalises_characters_pdftex_cannot_render():
     escaped = latex_escape("Café \U0001f680 \u2192 20\u00d7 faster")
-    assert escaped == "Cafe ? -> 20x faster"
+    assert escaped == r"Cafe ? -\textgreater{} 20x faster"
     assert escaped.isascii()
 
 
 def test_escape_preserves_known_corpus_qualifiers_and_separators():
-    escaped = latex_escape("≈500 events · ≥99.9% uptime")
-    assert escaped == r"\textasciitilde{}500 events - >=99.9\% uptime"
+    escaped = latex_escape("≈500 events · ≤10 retries · ≥99.9% uptime")
+    assert escaped == (
+        r"\textasciitilde{}500 events - \textless{}=10 retries - "
+        r"\textgreater{}=99.9\% uptime"
+    )
+
+
+def test_escape_renders_ascii_bounds_with_text_mode_commands():
+    assert latex_escape("<5 failures and >3 retries") == (
+        r"\textless{}5 failures and \textgreater{}3 retries"
+    )
 
 
 def test_escape_collapses_paragraphs_inside_short_latex_commands():

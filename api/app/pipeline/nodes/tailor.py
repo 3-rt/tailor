@@ -76,8 +76,8 @@ Rules:
 # are normalised away, so a bullet writing "1,128" still matches a source writing "1128".
 _NUMBER = re.compile(
     r"(?:(?P<prefix>"
-    r"at\s+least|at\s+most|more\s+than|less\s+than|up\s+to|"
-    r"roughly|approximately|approx\.?|about|around|nearly|almost|over|under|"
+    r"at\s+least|at\s+most|more\s+than|greater\s+than|less\s+than|up\s+to|"
+    r"roughly|approximately|approximate|approx\.?|about|around|nearly|almost|over|under|"
     r"[~\u2248<>\u2264\u2265]"
     r")\s*)?"
     r"(?<![\w])(?P<number>\d[\d,]*(?:\.\d+)?)"
@@ -125,6 +125,7 @@ _CONTEXT_STOPS = {
 _APPROXIMATE = {
     "about",
     "approx",
+    "approximate",
     "approximately",
     "around",
     "roughly",
@@ -132,7 +133,7 @@ _APPROXIMATE = {
     "\u2248",
 }
 _LOWER_INCLUSIVE = {"at least", "\u2265"}
-_LOWER_EXCLUSIVE = {"more than", "over", ">"}
+_LOWER_EXCLUSIVE = {"greater than", "more than", "over", ">"}
 _UPPER_INCLUSIVE = {"at most", "up to", "\u2264"}
 _UPPER_EXCLUSIVE = {"less than", "under", "<"}
 _BELOW_APPROXIMATE = {"almost", "nearly"}
@@ -383,7 +384,9 @@ def _supports_numeric_claim(
         and source.qualifier == candidate.qualifier
         and source.subject == candidate.subject
         and candidate.modifiers <= source.modifiers
+        and source.relation == candidate.relation
         and candidate.owners <= source.owners
+        and (not source.owners or bool(candidate.owners))
     )
 
 
