@@ -3310,7 +3310,7 @@ Do this once all eleven tasks are ticked. It is the last thing you do today.
 
 - [x] **Confirm the real end-to-end run happened** (Task 11 steps 4 to 6) and met every item on that bar, especially the compiled PDF and the citation-resolution query. If it did not, that is a blocker, not a thing to gate around.
 
-- [ ] **Run the no-mistakes gate.** Invoke the `no-mistakes` skill via the Skill tool (equivalently `/no-mistakes`). Do not hand-roll this as a bare `git push no-mistakes day3-grounded-generation` - the skill runs the full pipeline: AI code review, tests, lint, docs, the push, the PR, and CI. Let it finish.
+- [x] **Run the no-mistakes gate.** Invoke the `no-mistakes` skill via the Skill tool (equivalently `/no-mistakes`). Do not hand-roll this as a bare `git push no-mistakes day3-grounded-generation` - the skill runs the full pipeline: AI code review, tests, lint, docs, the push, the PR, and CI. Let it finish.
 
   Rules from AGENTS.md that apply here, and are not negotiable:
   - **Gate exactly once for the day.** One review run covers the whole day's diff. Do not run it per task, and do not re-run it to see if a finding "went away."
@@ -3318,8 +3318,8 @@ Do this once all eleven tasks are ticked. It is the last thing you do today.
   - **If the gate reports findings, fix them.** Never bypass the gate to avoid a finding, and never use `--no-verify` to get around one. Commit each fix on `day3-grounded-generation` with a `no-mistakes(...)` prefix, matching Day 1 and Day 2.
   - If a finding is genuinely wrong or genuinely out of scope for Day 3, do not silently ignore it: write it into `docs/notes/day3-blockers.md` with your reasoning so Basil can rule on it.
 
-- [ ] **Record the outcome for Basil.** The gate opens a PR. Put its number and URL, plus a one-line summary of any findings and what you did about them, at the top of `docs/notes/day4-startup.md`. He merges it; you do not.
+- [x] **Record the outcome for Basil.** The gate opens a PR. Put its number and URL, plus a one-line summary of any findings and what you did about them, at the top of `docs/notes/day4-startup.md`. He merges it; you do not.
 
-- [ ] **Write `docs/notes/day4-startup.md`** in the same shape as `day3-startup.md`: how the day should be run, current delivery state, what is already configured, what is explicitly out of scope, and what Basil must do before Day 4 starts. Two things belong in his action items specifically: **approving the unverified GitHub entries** from Task 11 step 3 (paste the `list-unverified` output so he can approve or reject per entry, and note that `python -m app.cli verify --id <id>` is the per-entry command), and deciding whether the `plan.dropped` list from the live run points at a prompt problem worth fixing before evals. Append any new deferred findings to `docs/notes/backlog.md` rather than fixing them.
+- [x] **Write `docs/notes/day4-startup.md`** in the same shape as `day3-startup.md`: how the day should be run, current delivery state, what is already configured, what is explicitly out of scope, and what Basil must do before Day 4 starts. Two things belong in his action items specifically: **approving the unverified GitHub entries** from Task 11 step 3 (paste the `list-unverified` output so he can approve or reject per entry, and note that `python -m app.cli verify --id <id>` is the per-entry command), and deciding whether the `plan.dropped` list from the live run points at a prompt problem worth fixing before evals. Append any new deferred findings to `docs/notes/backlog.md` rather than fixing them.
 
-- [ ] **Stop.** Do not begin Day 4. Day plans are written just-in-time, one per day, and Day 4's plan does not exist yet.
+- [x] **Stop.** Do not begin Day 4. Day plans are written just-in-time, one per day, and Day 4's plan does not exist yet.
