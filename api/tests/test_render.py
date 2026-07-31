@@ -56,6 +56,17 @@ def test_escape_normalises_characters_pdftex_cannot_render():
     assert escaped.isascii()
 
 
+def test_escape_preserves_known_corpus_qualifiers_and_separators():
+    escaped = latex_escape("≈500 events · ≥99.9% uptime")
+    assert escaped == r"\textasciitilde{}500 events - >=99.9\% uptime"
+
+
+def test_escape_collapses_paragraphs_inside_short_latex_commands():
+    assert latex_escape("First claim.\n\nSecond claim.") == (
+        "First claim. Second claim."
+    )
+
+
 def test_percent_in_a_bullet_cannot_comment_out_the_rest_of_the_line():
     plan = _plan(
         roles=[

@@ -27,8 +27,12 @@ links: GitHub https://github.com/3-rt/lattice
 Built an agent orchestration platform with a Thompson Sampling router and 240+ automated tests across relay, adapters and dashboard.
 """
 BMO = """## Experience
-### Cybersecurity Engineer - BMO Financial Group (Toronto, ON)
-*May 2026 - Present*
+### Database Activity Monitoring Governance Analyst - BMO Financial Group (Toronto, ON)
+*May 2026 - Aug 2026 · Financial Crimes Unit · BMO Scarborough Computer Centre*
+
+**Title note:** the resume uses the functional title **"Cybersecurity Engineer"**.
+
+*(Update: BMO end date changed to "Present".)*
 
 Built 3 automated detection pipelines over database query logs and tagged roughly 800 databases with a config-as-code playbook.
 """
@@ -330,6 +334,35 @@ def test_tailor_node_derives_all_rendered_metadata_from_retrieved_entries(
     }
     assert state.plan.skills == ["Languages: TypeScript, Python, C#"]
     assert any("Fabricated" in reason for reason in state.plan.dropped)
+
+
+def test_tailor_node_uses_the_authoritative_title_not_a_source_alias(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    job = _job(session)
+    drafted = _plan(ids).model_copy(
+        update={
+            "roles": [
+                PlannedRole(
+                    title="Database Activity Monitoring Governance Analyst",
+                    org="BMO Financial Group",
+                    location="Toronto, ON",
+                    dates="May 2026 - Aug 2026",
+                    bullets=_plan(ids).roles[0].bullets,
+                )
+            ],
+        }
+    )
+    patched["set_plan"](drafted)
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.failed_node is None
+    assert state.plan.roles[0].title == "Cybersecurity Engineer"
+    assert state.plan.roles[0].dates == "May 2026 - Present"
 
 
 def test_tailor_node_never_offers_an_unverified_entry(

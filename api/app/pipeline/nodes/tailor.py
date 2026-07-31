@@ -81,8 +81,10 @@ def _result_category(result: SearchResult) -> str | None:
 
 
 def _result_details(result: SearchResult) -> dict[str, object]:
-    inferred = infer_details(result.content, _result_category(result))
-    return result.details if result.details == inferred else inferred
+    return result.details or infer_details(
+        result.content,
+        _result_category(result),
+    )
 
 
 def _retrieve(
@@ -164,7 +166,6 @@ def _validate(plan: BulletPlan, results: list[SearchResult]) -> BulletPlan:
         return entry
 
     role_bullets: dict[str, list[PlannedBullet]] = {}
-    role_titles: dict[str, str] = {}
     for role in plan.roles:
         for bullet in role.bullets:
             entry = source_for(
@@ -175,24 +176,14 @@ def _validate(plan: BulletPlan, results: list[SearchResult]) -> BulletPlan:
             if entry is None:
                 continue
             role_bullets.setdefault(entry.entry_id, []).append(bullet)
-            role_titles.setdefault(entry.entry_id, role.title)
 
     roles: list[PlannedRole] = []
     for entry_id, bullets in role_bullets.items():
         entry = by_id[entry_id]
         details = _result_details(entry)
-        canonical_title = str(details["title"])
-        aliases = {
-            str(alias).casefold(): str(alias)
-            for alias in details.get("title_aliases", [canonical_title])
-        }
-        title = aliases.get(
-            role_titles[entry_id].strip().casefold(),
-            canonical_title,
-        )
         roles.append(
             PlannedRole(
-                title=title,
+                title=str(details["title"]),
                 org=str(details["org"]),
                 location=str(details["location"]),
                 dates=str(details["dates"]),

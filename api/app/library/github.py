@@ -54,6 +54,8 @@ NOISE_HEADINGS = {
     "support",
 }
 STEP_HEADING = re.compile(r"^step-\d+(?:-|$)")
+H2_HEADING = re.compile(r"^## +(.+?)\s*$", re.MULTILINE)
+H3_HEADING = re.compile(r"^### +(.+?)\s*$", re.MULTILINE)
 
 
 def _heading_slug(heading: str) -> str:
@@ -62,13 +64,19 @@ def _heading_slug(heading: str) -> str:
     )
 
 
+def _is_noise_heading(heading: str) -> bool:
+    slug = _heading_slug(heading)
+    return slug in NOISE_HEADINGS or STEP_HEADING.match(slug) is not None
+
+
 def is_substantive(chunk: Chunk) -> bool:
-    headings = [chunk.category or "", chunk.title]
-    for heading in headings:
-        slug = _heading_slug(heading)
-        if slug in NOISE_HEADINGS or STEP_HEADING.match(slug):
-            return False
-    return True
+    parent = H2_HEADING.search(chunk.content)
+    current = H3_HEADING.search(chunk.content)
+    headings = [
+        parent.group(1) if parent else "",
+        current.group(1) if current else chunk.title,
+    ]
+    return not any(_is_noise_heading(heading) for heading in headings)
 
 
 def fetch_repo_docs(repo: str, client: httpx.Client | None = None) -> list[tuple[str, str]]:

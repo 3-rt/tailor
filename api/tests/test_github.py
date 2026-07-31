@@ -73,6 +73,9 @@ Workers pull jobs from a durable queue and persist run state to Postgres on ever
 ### Configuration-driven routing
 Routing policy is configured independently for every agent pool and selected at runtime.
 
+### Configuration
+Set ROUTER_MODE in the environment before starting the process locally.
+
 ## Prerequisites
 You need Node 22 and a running Postgres instance before any of the following will work at all.
 
@@ -80,6 +83,9 @@ You need Node 22 and a running Postgres instance before any of the following wil
 
 ### Step 2: Get the device token
 Open the settings page, copy the device token, and paste it into your local environment file.
+
+### Local environment - *Docker*
+Run Docker Compose, copy the example environment file, and start every service locally.
 
 ### Troubleshooting
 If the socket refuses to connect, check that the gateway prefix matches the one in your config.
@@ -118,3 +124,15 @@ def test_substantive_heading_containing_a_noise_word_is_retained(session):
     import_github(session, FakeEmbedder(), "o/r", client=noisy_client())
     titles = {r.title for r in session.execute(select(LibraryEntry)).scalars().all()}
     assert "Configuration-driven routing" in titles
+
+
+def test_exact_noise_subheading_under_substantive_parent_is_dropped(session):
+    import_github(session, FakeEmbedder(), "o/r", client=noisy_client())
+    titles = {r.title for r in session.execute(select(LibraryEntry)).scalars().all()}
+    assert "Configuration" not in titles
+
+
+def test_project_shaped_subheading_under_setup_is_dropped(session):
+    import_github(session, FakeEmbedder(), "o/r", client=noisy_client())
+    titles = {r.title for r in session.execute(select(LibraryEntry)).scalars().all()}
+    assert "Local environment" not in titles

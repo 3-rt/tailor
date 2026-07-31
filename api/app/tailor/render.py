@@ -29,6 +29,8 @@ _ESCAPES = {
 _SAFE_URL = re.compile(r"^https://[A-Za-z0-9._/-]+$")
 _UNICODE_TEXT = {
     ord("\u00a0"): " ",
+    ord("\u00b1"): "+/-",
+    ord("\u00b7"): " - ",
     ord("\u2010"): "-",
     ord("\u2011"): "-",
     ord("\u2012"): "-",
@@ -41,6 +43,9 @@ _UNICODE_TEXT = {
     ord("\u2022"): "*",
     ord("\u2026"): "...",
     ord("\u2192"): "->",
+    ord("\u2248"): "~",
+    ord("\u2264"): "<=",
+    ord("\u2265"): ">=",
     ord("\u00d7"): "x",
     ord("\u00f7"): "/",
 }
@@ -59,7 +64,7 @@ def _ascii_text(text: str) -> str:
             out.append(character)
         else:
             out.append("?")
-    return "".join(out)
+    return re.sub(r"\s+", " ", "".join(out)).strip()
 
 
 def latex_escape(text: str) -> str:

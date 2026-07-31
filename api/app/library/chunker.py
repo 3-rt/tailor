@@ -1,5 +1,5 @@
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import pairwise
 
 MIN_CHUNK_CHARS = 40
@@ -17,6 +17,11 @@ _H3 = re.compile(r"^### +", re.MULTILINE)
 _H2_LINE = re.compile(r"^## +(.+?)\s*$", re.MULTILINE)
 _H3_LINE = re.compile(r"^### +(.+?)\s*$", re.MULTILINE)
 _DATE_LINE = re.compile(r"^\*([^*\n]+)\*\s*$", re.MULTILINE)
+_DATE_SEPARATOR = re.compile(r"\s+(?:--|[\u2013\u2014-])\s+")
+_END_DATE_OVERRIDE = re.compile(
+    r"end date changed to \*{0,2}[\"\u201c](?P<date>.+?)[\"\u201d]\*{0,2}",
+    re.IGNORECASE,
+)
 _ROLE_HEADING = re.compile(
     r"^(?P<title>.+?)\s+[\u2014\u2013-]\s+"
     r"(?P<org>.+?)\s+\((?P<location>[^()]*)\)\s*$"
@@ -33,6 +38,15 @@ _SKILL_LINE = re.compile(
     re.MULTILINE,
 )
 _MARKDOWN_ESCAPE = re.compile(r"\\([#&_%$])")
+_FUNCTIONAL_TITLE = re.compile(
+    r"resume uses[^\n]*?title\s+\*{0,2}[\"\u201c](?P<title>.+?)[\"\u201d]\*{0,2}",
+    re.IGNORECASE,
+)
+_TITLE_CHANGE = re.compile(
+    r"[\"\u201c](?P<old>[^\"\u201c\u201d\n]+)[\"\u201d]\*{0,2}\s*"
+    r"(?:->|\u2192)\s*\*{0,2}"
+    r"[\"\u201c](?P<new>[^\"\u201c\u201d\n]+)[\"\u201d]",
+)
 # Column-anchored on purpose: a wrapped continuation line and a nested sub-bullet are both indented,
 # and neither starts a new item.
 _BULLET = re.compile(r"^- +", re.MULTILINE)
@@ -130,6 +144,31 @@ def _skill_text(match: re.Match[str]) -> str:
     return f"{match.group('label').strip()}: {value}"
 
 
+def _dates(content: str) -> str | None:
+    match = _DATE_LINE.search(content)
+    if match is None:
+        return None
+    dates = match.group(1).split("\u00b7", 1)[0].strip()
+    dates = _DATE_SEPARATOR.sub(" - ", dates, count=1)
+    end_override = _END_DATE_OVERRIDE.search(content)
+    if end_override and " - " in dates:
+        start, _ = dates.split(" - ", 1)
+        dates = f"{start} - {end_override.group('date').strip()}"
+    return dates
+
+
+def _aliases(canonical: str, *others: str) -> list[str]:
+    values: list[str] = []
+    seen: set[str] = set()
+    for value in (canonical, *others):
+        normalized = value.strip()
+        key = normalized.casefold()
+        if normalized and key not in seen:
+            values.append(normalized)
+            seen.add(key)
+    return values
+
+
 def infer_details(
     content: str,
     category: str | None = None,
@@ -137,36 +176,31 @@ def infer_details(
     category = category or infer_category(content)
     heading_match = _H3_LINE.search(content)
     heading = heading_match.group(1).strip() if heading_match else ""
-    date_match = _DATE_LINE.search(content)
-    dates = date_match.group(1).strip() if date_match else None
+    dates = _dates(content)
 
     if category == "experience":
         role = _ROLE_HEADING.fullmatch(heading)
         if role is None:
             return {}
-        title = role.group("title").strip()
-        aliases = [title]
-        functional = re.search(
-            r"resume uses[^\n]*?title\s+\*{0,2}[\"\u201c](.+?)[\"\u201d]\*{0,2}",
-            content,
-            re.IGNORECASE,
+        official_title = role.group("title").strip()
+        functional = _FUNCTIONAL_TITLE.search(content)
+        title = (
+            functional.group("title").strip()
+            if functional
+            else official_title
         )
-        if functional and functional.group(1).strip() not in aliases:
-            aliases.append(functional.group(1).strip())
-        for changed in re.finditer(
-            r"[\"\u201c](?P<old>.+?)[\"\u201d]\s*(?:->|\u2192)\s*"
-            r"[\"\u201c](?P<new>.+?)[\"\u201d]",
-            content,
-        ):
-            if changed.group("old").strip().casefold() == title.casefold():
-                replacement = changed.group("new").strip()
-                if replacement not in aliases:
-                    aliases.append(replacement)
+        title_aliases = _aliases(title, official_title)
+        for changed in _TITLE_CHANGE.finditer(content):
+            if changed.group("old").strip().casefold() in {
+                alias.casefold() for alias in title_aliases
+            }:
+                title = changed.group("new").strip()
+                title_aliases = _aliases(title, *title_aliases)
         details: dict[str, object] = {
             "title": title,
             "org": role.group("org").strip(),
             "location": role.group("location").strip(),
-            "title_aliases": aliases,
+            "title_aliases": title_aliases,
         }
         if dates:
             details["dates"] = dates
@@ -192,6 +226,43 @@ def infer_details(
         return {"skills": skills} if skills else {}
 
     return {}
+
+
+def _apply_document_title_changes(
+    chunks: list[Chunk],
+    text: str,
+) -> list[Chunk]:
+    changes = [
+        (match.group("old").strip(), match.group("new").strip())
+        for match in _TITLE_CHANGE.finditer(text)
+    ]
+    if not changes:
+        return chunks
+
+    updated: list[Chunk] = []
+    for chunk in chunks:
+        if chunk.category != "experience" or "title" not in chunk.details:
+            updated.append(chunk)
+            continue
+        details = dict(chunk.details)
+        title = str(details["title"])
+        title_aliases = _aliases(
+            title,
+            *(
+                str(alias)
+                for alias in details.get("title_aliases", [])
+            ),
+        )
+        for old, new in changes:
+            if old.casefold() in {
+                alias.casefold() for alias in title_aliases
+            }:
+                title = new
+                title_aliases = _aliases(title, *title_aliases)
+        details["title"] = title
+        details["title_aliases"] = title_aliases
+        updated.append(replace(chunk, details=details))
+    return updated
 
 
 def _sections(text: str) -> list[tuple[str, str]]:
@@ -294,4 +365,4 @@ def chunk_markdown(text: str, source_prefix: str) -> list[Chunk]:
                 f"## {heading}\n{sub_body}",
                 f"{parent_slug}-{_slug(title)}",
             )
-    return chunks
+    return _apply_document_title_changes(chunks, text)

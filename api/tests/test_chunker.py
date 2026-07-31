@@ -143,6 +143,51 @@ def test_role_details_are_extracted_from_the_source_heading():
     }
 
 
+def test_resume_details_follow_authoritative_updates_in_the_document():
+    doc = """## Experience
+
+### Database Activity Monitoring Governance Analyst - BMO Financial Group (Toronto, ON)
+*May 2026 - Aug 2026 · Financial Crimes Unit · BMO Scarborough Computer Centre*
+
+**Title note:** the resume uses the functional title **"Cybersecurity Engineer"**.
+
+*(Update: Titles: BMO stays functional "Cybersecurity Engineer"; Siemens changed
+**"Software Engineer Intern"** -> **"Software Engineer"**.)*
+
+*(Update: BMO end date changed to "Present".)*
+
+### Software Engineer Intern - Siemens (Toronto, ON)
+*May 2025 - Aug 2025*
+
+- Built an automated license tracking system for manufacturing teams.
+"""
+    chunks = chunk_markdown(doc, source_prefix="master.md")
+
+    bmo = next(chunk for chunk in chunks if chunk.title.startswith("Database Activity"))
+    assert bmo.details == {
+        "title": "Cybersecurity Engineer",
+        "org": "BMO Financial Group",
+        "location": "Toronto, ON",
+        "dates": "May 2026 - Present",
+        "title_aliases": [
+            "Cybersecurity Engineer",
+            "Database Activity Monitoring Governance Analyst",
+        ],
+    }
+
+    siemens = next(chunk for chunk in chunks if chunk.title == "Software Engineer Intern")
+    assert siemens.details == {
+        "title": "Software Engineer",
+        "org": "Siemens",
+        "location": "Toronto, ON",
+        "dates": "May 2025 - Aug 2025",
+        "title_aliases": [
+            "Software Engineer",
+            "Software Engineer Intern",
+        ],
+    }
+
+
 def test_category_does_not_depend_on_the_source_ref_slug():
     doc = """## Showcase
 
