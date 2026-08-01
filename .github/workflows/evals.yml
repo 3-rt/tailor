@@ -1,0 +1,79 @@
+name: Evals
+
+# Deliberately not on every push. A full run makes one generation call and up to three judge calls
+# per case, so it costs real money; it runs when it can actually tell you something.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 7 * * *"
+  pull_request:
+    paths:
+      - "api/app/pipeline/**"
+      - "api/app/memory/**"
+      - "api/app/library/search.py"
+      - "api/app/evals/**"
+      - "api/evals/corpus/**"
+      - "api/evals/baselines/**"
+      - ".github/workflows/evals.yml"
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: tailor
+          POSTGRES_PASSWORD: tailor
+          POSTGRES_DB: tailor
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tailor"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://tailor:tailor@localhost:5432/tailor
+      EVALS_DATABASE_URL: postgresql+psycopg://tailor:tailor@localhost:5432/tailor_evals
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
+      FAKE_EMBEDDINGS: "0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          working-directory: api
+      - name: Install
+        working-directory: api
+        run: uv sync --locked
+      # Basil's library and accepted answers are never committed. They arrive as one gzipped base64
+      # secret, are written to the gitignored corpus paths, and never touch a log or an artifact.
+      - name: Restore the eval corpus
+        working-directory: api
+        env:
+          TAILOR_EVAL_CORPUS: ${{ secrets.TAILOR_EVAL_CORPUS }}
+        run: uv run python -m app.evals.cli unpack-secret
+      - name: Run the eval suite
+        working-directory: api
+        run: uv run python -m app.evals.cli run --out evals/reports/latest.json
+      - name: Gate against the committed baseline
+        working-directory: api
+        run: uv run python -m app.evals.cli gate --report evals/reports/latest.json
+      # The full report embeds every generated answer, which is Basil's material rephrased. Only the
+      # aggregate numbers and the judge rationales leave the runner.
+      - name: Strip generated answers from the uploaded report
+        if: always()
+        working-directory: api
+        run: uv run python -m app.evals.cli redact --report evals/reports/latest.json --out evals/reports/summary.json
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: eval-report
+          path: api/evals/reports/summary.json
+          retention-days: 30
