@@ -31,3 +31,7 @@ The backend suite emits one `StarletteDeprecationWarning`: `starlette.testclient
 ## Host and container both npm install into web/node_modules (developer hazard)
 
 The `web` service bind-mounts `./web` and runs `npm install` on every start, so a host-side `npm install` racing a container restart can leave the tree half-installed, and deleting `web/.next` under a running dev server corrupts the Turbopack cache. Both cost real time on Day 4. Fix by giving the container an anonymous volume for `node_modules`, or by not running `next dev` in Compose at all once the app is deployed elsewhere.
+
+## resume_variants and skip-tailor runs (forced by the first speed-oriented run mode)
+
+Spec sections 2.3 and 4 require named reusable resumes that can be imported or saved from a tailored output, selected at run start, and attached to a job while the graph skips the tailor stage. Day 5 deliberately deferred this because the table alone is not useful without the import path, run-mode selector, and graph branch. Any day that wants to skip tailoring for speed or token savings forces this work into scope.
