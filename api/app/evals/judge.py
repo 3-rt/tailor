@@ -1,17 +1,18 @@
 from dataclasses import dataclass, field
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from app.config import settings
 from app.evals.corpus import EvalCase, VoiceSample
 from app.library.search import SearchResult
 from app.pipeline.events import Usage
-from app.pipeline.llm import extract, usage_of
+from app.pipeline.llm import LLMTruncated, add_usage, extract, usage_of
 from app.pipeline.state import Answer
 
 AXES = ("grounding", "voice", "coverage")
 MIN_VOICE_SAMPLES = 3
 MAX_TOKENS = 2048
+RETRY_MAX_TOKENS = 4096
 
 SCALE = """Score on this 1 to 5 scale and give a one or two sentence rationale naming the specific
 text that drove the score:
@@ -191,6 +192,34 @@ def _prompts(
     return prompts, skipped
 
 
+def _extract_verdict(client, prompt: str, model: str) -> tuple[AxisVerdict, Usage]:
+    """Retry only structured-output exhaustion, once, with enough room to finish."""
+    try:
+        return extract(
+            client,
+            prompt,
+            AxisVerdict,
+            max_tokens=MAX_TOKENS,
+            effort="high",
+            model=model,
+        )
+    except (LLMTruncated, ValidationError) as first_error:
+        first_usage = usage_of(first_error)
+
+    try:
+        verdict, usage = extract(
+            client,
+            prompt,
+            AxisVerdict,
+            max_tokens=RETRY_MAX_TOKENS,
+            effort="high",
+            model=model,
+        )
+    except Exception as retry_error:  # noqa: BLE001
+        raise add_usage(retry_error, first_usage)
+    return verdict, first_usage + usage
+
+
 def judge_answer(
     client,
     case: EvalCase,
@@ -211,13 +240,10 @@ def judge_answer(
         if prompt is None:
             continue
         try:
-            verdict, usage = extract(
+            verdict, usage = _extract_verdict(
                 client,
                 prompt,
-                AxisVerdict,
-                max_tokens=MAX_TOKENS,
-                effort="high",
-                model=model or settings.judge_model,
+                model or settings.judge_model,
             )
         except Exception as exc:  # noqa: BLE001
             return JudgeResult(

@@ -160,6 +160,51 @@ def test_a_judge_failure_is_recorded_and_never_raised():
     assert "judge unavailable" in result.error
 
 
+def test_a_truncated_verdict_is_retried_once_with_a_larger_budget():
+    class TruncatedOnce(FakeJudgeClient):
+        def __init__(self):
+            super().__init__()
+            self.budgets = []
+
+        def parse(self, **kwargs):
+            self.budgets.append(kwargs["max_tokens"])
+            if len(self.budgets) == 1:
+                response = _FakeResponse(
+                    AxisVerdict(score=5, rationale="unfinished")
+                )
+                response.stop_reason = "max_tokens"
+                return response
+            return super().parse(**kwargs)
+
+    client = TruncatedOnce()
+    result = judge_answer(client, _case(), _answer(), _entries(), _voice())
+
+    assert result.error is None
+    assert result.scores == {"grounding": 5, "voice": 4, "coverage": 3}
+    assert client.budgets == [2048, 4096, 2048, 2048]
+    assert result.usage.input_tokens == 400
+
+
+def test_an_invalid_structured_verdict_is_retried_once():
+    class InvalidOnce(FakeJudgeClient):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        def parse(self, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                AxisVerdict.model_validate_json('{"score": 2, "rationale": "cut')
+            return super().parse(**kwargs)
+
+    client = InvalidOnce()
+    result = judge_answer(client, _case(), _answer(), _entries(), _voice())
+
+    assert result.error is None
+    assert result.scores == {"grounding": 5, "voice": 4, "coverage": 3}
+    assert client.calls == 4
+
+
 def test_the_judge_sums_usage_across_axes():
     result = judge_answer(
         FakeJudgeClient(),
