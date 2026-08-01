@@ -57,6 +57,20 @@ def test_extract_returns_parsed_model_and_usage():
     assert "top_p" not in sent and "top_k" not in sent
 
 
+def test_extract_accepts_a_model_override():
+    client = FakeClient(
+        SimpleNamespace(
+            stop_reason="end_turn",
+            parsed_output=Person(name="Basil", age=22),
+            usage=_usage(),
+        )
+    )
+
+    extract(client, "extract the person", Person, model="judge-model")
+
+    assert client.calls[0]["model"] == "judge-model"
+
+
 def test_extract_raises_on_refusal():
     """A refusal is HTTP 200 with empty content; reading it as success would crash later."""
     client = FakeClient(SimpleNamespace(stop_reason="refusal", parsed_output=None, usage=_usage()))

@@ -50,14 +50,24 @@ def get_client() -> anthropic.Anthropic:
     return anthropic.Anthropic(api_key=settings.anthropic_api_key)
 
 
-def extract(client, prompt: str, schema: type[BaseModel], max_tokens: int = 4096, effort: str = "low"):
+def extract(
+    client,
+    prompt: str,
+    schema: type[BaseModel],
+    max_tokens: int = 4096,
+    effort: str = "low",
+    model: str | None = None,
+):
     """One structured-output call. Returns the validated model plus its usage.
 
     Effort defaults to low: extraction is well scoped, and low is unusually strong on this model.
     Sampling parameters are never sent; they return 400.
+
+    `model` defaults to the generation model. Only the eval judge overrides it, so that the model
+    grading an answer is not the model that wrote it.
     """
     resp = client.messages.parse(
-        model=settings.anthropic_model,
+        model=model or settings.anthropic_model,
         max_tokens=max_tokens,
         output_format=schema,
         output_config={"effort": effort},
