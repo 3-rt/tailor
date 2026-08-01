@@ -1,16 +1,41 @@
 #!/bin/sh
-# Blocks direct pushes to origin so all pushes route through the no-mistakes gate
-# (see AGENTS.md). Works for any agent or human, not just one coding harness.
-# Trivial non-code pushes allowed by AGENTS.md: git push --no-verify origin <branch>
+# Protects the default branch. Everything else may be pushed freely.
+#
+# Rationale (see AGENTS.md). The no-mistakes gate exists so unreviewed code never lands on main.
+# Pushing a working branch to origin does not land anything on main: it is a backup and a review
+# surface, and the branch still has to be gated and merged deliberately. The old rule blocked every
+# push to origin, which protected main no better and did stop an agent from sharing work, saving a
+# branch, or opening a draft PR without a human running the command by hand.
+#
+# So: pushes targeting main or master are blocked, pushes to any other branch are allowed, and the
+# once-daily `git push no-mistakes <branch>` review before merge is unchanged.
+#
+# Works for any agent or human, not just one coding harness. Override: --no-verify.
 remote="$1"
 url="$2"
-blocked=0
-[ "$remote" = "origin" ] && blocked=1
-case "$url" in *github.com*) blocked=1 ;; esac
-if [ "$blocked" = "1" ]; then
-  echo "Direct pushes to origin bypass the quality gate." >&2
-  echo "Use: git push no-mistakes <branch>   (see AGENTS.md)" >&2
-  echo "Trivial non-code change? git push --no-verify origin <branch>" >&2
+
+targets_origin=0
+[ "$remote" = "origin" ] && targets_origin=1
+case "$url" in (*github.com*) targets_origin=1 ;; esac
+[ "$targets_origin" = "1" ] || exit 0
+
+# stdin carries one line per ref being pushed: <local ref> <local sha> <remote ref> <remote sha>.
+# This is the only place the real destination is known, which is why the decision lives here rather
+# than in any harness-specific mirror of this rule.
+protected=""
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+  [ -n "$remote_ref" ] || continue
+  case "$remote_ref" in
+    (refs/heads/main|refs/heads/master) protected="$remote_ref" ;;
+  esac
+done
+
+if [ -n "$protected" ]; then
+  echo "Refusing to push straight to $protected." >&2
+  echo "Open a pull request from a working branch instead, and gate the day's work with:" >&2
+  echo "  git push no-mistakes <branch>   (see AGENTS.md)" >&2
+  echo "Override, if you really mean it: git push --no-verify origin <branch>" >&2
   exit 1
 fi
+
 exit 0

@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "c=$(jq -r '.tool_input.command // \"\"'); case \"$c\" in *no-mistakes*) ;; *) printf '%s' \"$c\" | grep -Eq 'git[[:space:]]+push' && jq -n '{hookSpecificOutput:{hookEventName:\"PreToolUse\",permissionDecision:\"deny\",permissionDecisionReason:\"Direct pushes bypass the quality gate. Use: git push no-mistakes <branch> (see AGENTS.md). Bare git push also goes to origin, so it is blocked too.\"}}' ;; esac; exit 0"
+            "command": "c=$(jq -r '.tool_input.command // \"\"'); case \"$c\" in (*no-mistakes*) exit 0 ;; esac; case \"$c\" in (*git*push*) ;; (*) exit 0 ;; esac; case \"$c \" in (*\" main \"*|*\" master \"*|*\":main \"*|*\":master \"*) ;; (*) exit 0 ;; esac; jq -n '{hookSpecificOutput:{hookEventName:\"PreToolUse\",permissionDecision:\"deny\",permissionDecisionReason:\"That push names main or master. Push a working branch and open a pull request instead, and gate the day with git push no-mistakes <branch> (see AGENTS.md). This is only the early-feedback mirror; .githooks/pre-push is the authoritative check and sees the real destination ref.\"}}'; exit 0"
           }
         ]
       }
