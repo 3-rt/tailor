@@ -19,6 +19,7 @@ Every task's requirements implicitly include this section.
 - Never invent facts about Basil. The source of truth is `~/Documents/Resumes/content/master.md`.
 - **Never write a row into `api/evals/labels/judge_labels.jsonl`.** That file is Basil's hand labels and it is the only thing calibration measures against. An agent-written label would turn judge-human agreement into the judge agreeing with itself, which is worse than having no number at all. If labels are missing, report that they are missing.
 - **Never invent job-description requirements for a real company.** Lift them from the variant entry in the library or from a posting Basil pasted. If neither exists for a company, drop that case instead of fabricating it.
+- **Never commit Basil's real library or answer content.** `api/evals/corpus/library_snapshot.jsonl` and `api/evals/corpus/voice_samples.jsonl` are gitignored and must stay that way. They contain his resume material, his phone number, his personal email, and his real application answers, and this repository is one he intends to show interviewers. If a step seems to need that content in git, the step is wrong. Committed fixtures are synthetic and describe a fictional person.
 - Do not add an agent name as a commit co-author.
 - The verified-only grounding boundary holds: every generation path calls `search_library(..., verified_only=True)`. Memories are instructions, never evidence.
 - Generated artifacts are immutable numbered versions. Never mutate a stored `drafts` or `resume_versions` row in place.
@@ -35,7 +36,9 @@ These were judgement calls, not spec text. Confirm or change them before executi
 
 1. **The judge is a different model from the generator.** Generation defaults to `claude-opus-5`; `judge_model` defaults to `claude-sonnet-5`. A judge that is the same model scoring its own output is a known bias, and the whole point of Day 6 is that the number is trustworthy. Task 6 measures agreement for both candidates against the same hand labels, so this default is proven or replaced by measurement rather than left as an assertion.
 2. **The eval isolates the draft stage rather than running the whole graph.** A case supplies the parsed JD and a fixed research brief, and the harness calls `draft_node` directly. Running ingest and research per case would make every eval number depend on live web search, which is non-deterministic, slow, and not what the three axes measure. Ingest parsing keeps its own unit tests. This is stated in the report so nobody reads the numbers as end-to-end numbers.
-3. **The eval corpus is committed data, not the live database.** `api/evals/corpus/library_snapshot.jsonl` holds the verified entries without embeddings, and the harness re-embeds them into a dedicated `tailor_evals` database. Without this, recall@5 is unreproducible and CI cannot run at all, because `master.md` lives outside the repo. The snapshot puts Basil's real resume content in the repository; the repo is private, so this is acceptable today, and Task 11 records it in the backlog next to the existing template-contact-details item.
+3. **Basil's real library content is never committed. It reaches CI through a GitHub secret.** `api/evals/corpus/library_snapshot.jsonl` and `voice_samples.jsonl` are gitignored, generated locally from the live database, and supplied to the eval workflow as one gzipped base64 secret. Measured while writing this plan: the 20 verified non-tailoring entries are 49,314 bytes raw and 24,672 bytes as gzip plus base64, comfortably inside GitHub's 48,000 byte secret limit, and the round trip is byte-for-byte identical. This matters more than "the repo is private": the snapshot contains Basil's phone number and personal email, and this repo is the one he intends to show interviewers. A private repo shown to a recruiter is not a private file.
+
+    The machinery still has to be testable in CI without any of that, so a small **synthetic** corpus for a fictional person is committed at `api/tests/fixtures/library_snapshot.jsonl` and is what the unit tests load. Tests check the machinery, evals check the intelligence: the synthetic corpus proves the loader, the recall arithmetic and the gate all work, and the real corpus produces the real numbers. Any test that needs real content skips when the real corpus is absent rather than failing.
 
 10. **The 11 per-company tailoring notes are excluded from the eval snapshot, and flagged for removal from the live citable library.** This was found while writing the plan, by running the real draft-stage query for the live Cortex Labs question against the real library. Four of the eight entries the draft prompt received were tailoring notes: Company G, Company A, Company C and Company I. Half the evidence window is spent on notes about how Basil tailored a resume for some other company, several of which he describes as speculative applications. These entries are meta-commentary about the application process, not evidence about his experience, so a draft citing one is citing his own tailoring notes as a source. Task 2 excludes them from the snapshot; Task 2 Step 6a de-verifies them in the live library, which is reversible with one CLI command and does not touch `master.md`. Editing `master.md` itself stays Basil's, per the existing backlog item.
 4. **Retrieval labels key on `source_ref`, not on entry id.** Library entry UUIDs are regenerated on every re-import, so an id-keyed label file would silently decay to zero recall. `source_ref` is unique and stable.
@@ -76,10 +79,11 @@ Do not re-derive these. They were checked against the real SDK, the real databas
 - `api/app/evals/gate.py` - baseline comparison. Pure function, no I/O.
 - `api/app/evals/cli.py` - `run`, `retrieval`, `calibrate`, `consistency`, `label`, `baseline`, `gate`, `export-library`, `export-voice`.
 - `api/app/tracing.py` - the Langfuse wrapper. Every helper swallows its own errors.
-- `api/evals/corpus/library_snapshot.jsonl` - the 31 verified entries, no embeddings.
-- `api/evals/corpus/jd_cases.jsonl` - the job-description case corpus.
-- `api/evals/corpus/retrieval_cases.jsonl` - labelled query-to-`source_ref` cases.
-- `api/evals/corpus/voice_samples.jsonl` - accepted answers, exported from `edits`.
+- `api/evals/corpus/library_snapshot.jsonl` - the 20 verified non-tailoring entries, no embeddings. **Gitignored.** Real content, regenerated locally, delivered to CI as a secret.
+- `api/evals/corpus/voice_samples.jsonl` - accepted answers, exported from `edits`. **Gitignored**, same reason.
+- `api/tests/fixtures/library_snapshot.jsonl` - committed synthetic corpus for a fictional person, carrying the real `source_ref` anchors so label validation still runs in CI.
+- `api/evals/corpus/jd_cases.jsonl` - the job-description case corpus. Committed; company requirements, not Basil's material.
+- `api/evals/corpus/retrieval_cases.jsonl` - labelled query-to-`source_ref` cases. Committed.
 - `api/evals/labels/judge_labels.jsonl` - Basil's hand labels. Agents never write to this file.
 - `api/evals/labels/README.md` - how to label, and the rule that only Basil writes here.
 - `api/evals/baselines/current.json` - the committed baseline the gate compares against.
@@ -337,15 +341,31 @@ and after `anthropic_model`:
     judge_model: str = "claude-sonnet-5"
 ```
 
-- [ ] **Step 2: Ignore generated reports**
+- [ ] **Step 2: Keep the real corpus and the reports out of git**
 
 Append to `.gitignore`:
 
 ```
 api/evals/reports/
+# Basil's real resume material and his real application answers. Regenerated locally with
+# `python -m app.evals.cli export-library` / `export-voice`, and handed to CI as a secret.
+# Committed fixtures live in api/tests/fixtures/ and describe a fictional person.
+api/evals/corpus/library_snapshot.jsonl
+api/evals/corpus/voice_samples.jsonl
 ```
 
-The corpus, labels and baselines are committed. Report JSON is a build product.
+`jd_cases.jsonl`, `retrieval_cases.jsonl`, the labels and the baselines stay committed. They hold company requirements, query-to-entry labels, scores and aggregate numbers, none of which is Basil's personal content, and the eval is not reviewable without them. Report JSON is a build product.
+
+Verify the ignore actually takes effect before writing any real data:
+
+```bash
+cd /Users/basilliu/Projects/tailor
+mkdir -p api/evals/corpus
+touch api/evals/corpus/library_snapshot.jsonl api/evals/corpus/voice_samples.jsonl
+git status --porcelain api/evals/corpus/
+```
+
+Expected: no output. If either file shows as untracked, the ignore pattern is wrong; fix it now, because the next step writes his phone number into one of them.
 
 - [ ] **Step 3: Write the failing test**
 
@@ -353,6 +373,7 @@ Create `api/tests/test_evals_corpus.py`:
 
 ```python
 import json
+import pathlib
 
 import pytest
 from sqlalchemy import select
@@ -372,14 +393,38 @@ from app.library.embedder import FakeEmbedder
 from app.models import LibraryEntry
 
 
-def test_the_committed_snapshot_loads_and_is_all_verified():
-    entries = load_snapshot()
-    assert len(entries) >= 18
+FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "library_snapshot.jsonl"
+REAL = corpus_dir() / "library_snapshot.jsonl"
+needs_real = pytest.mark.skipif(
+    not REAL.exists(),
+    reason="the real library snapshot is gitignored; generate it with `export-library`",
+)
+
+
+def test_the_synthetic_fixture_loads_and_is_all_verified():
+    """The committed fixture is what CI exercises. It describes a fictional person on purpose."""
+    entries = load_snapshot(path=FIXTURE)
+    assert len(entries) >= 8
     assert all(e.verified for e in entries), "the snapshot is the citable corpus"
     assert len({e.source_ref for e in entries}) == len(entries)
 
 
-def test_the_snapshot_excludes_per_company_tailoring_notes():
+def test_no_real_library_content_is_committed():
+    """The one test that would have caught this being got wrong. The real snapshot holds Basil's
+    phone number and personal email, and this repo is one he shows interviewers."""
+    import subprocess
+
+    tracked = subprocess.run(
+        ["git", "ls-files", "api/evals/corpus/"],
+        capture_output=True,
+        text=True,
+        cwd=pathlib.Path(__file__).parents[2],
+    ).stdout.split()
+    assert not [f for f in tracked if f.endswith(("library_snapshot.jsonl", "voice_samples.jsonl"))]
+
+
+@needs_real
+def test_the_real_snapshot_excludes_per_company_tailoring_notes():
     """Those entries are notes about how a past resume was tailored, not evidence about Basil's
     experience. They were taking four of the eight slots in the real draft prompt."""
     refs = {e.source_ref for e in load_snapshot()}
@@ -388,7 +433,7 @@ def test_the_snapshot_excludes_per_company_tailoring_notes():
 
 
 def test_installing_the_snapshot_embeds_every_entry(session):
-    installed = install_snapshot(session, FakeEmbedder(), load_snapshot())
+    installed = install_snapshot(session, FakeEmbedder(), load_snapshot(path=FIXTURE))
     rows = session.scalars(select(LibraryEntry)).all()
     assert installed == len(rows)
     assert all(row.embedding is not None for row in rows)
@@ -396,7 +441,7 @@ def test_installing_the_snapshot_embeds_every_entry(session):
 
 
 def test_installing_the_snapshot_twice_does_not_duplicate(session):
-    entries = load_snapshot()
+    entries = load_snapshot(path=FIXTURE)
     install_snapshot(session, FakeEmbedder(), entries)
     install_snapshot(session, FakeEmbedder(), entries)
     rows = session.scalars(select(LibraryEntry)).all()
@@ -411,7 +456,10 @@ def test_the_committed_case_corpus_loads():
 
 
 def test_retrieval_labels_must_name_entries_that_exist():
-    refs = {e.source_ref for e in load_snapshot()}
+    """Runs against the synthetic fixture, which deliberately carries the same source_ref values as
+    the real library. Anchors like `master.md#projects-lattice` are section names, not content, so
+    keeping them lets CI catch a mistyped label without committing a word of Basil's material."""
+    refs = {e.source_ref for e in load_snapshot(path=FIXTURE)}
     cases = load_retrieval_cases(known_refs=refs)
     assert len(cases) >= 10
     assert all(case.relevant_refs for case in cases)
@@ -457,6 +505,13 @@ def test_voice_samples_load():
 def test_corpus_dir_points_at_the_committed_data():
     assert corpus_dir().name == "corpus"
     assert (corpus_dir() / "jd_cases.jsonl").exists()
+
+
+def test_a_missing_snapshot_raises_instead_of_evaluating_an_empty_library(tmp_path):
+    """Silently returning [] would report recall@5 of 0.0 and every claim unsupported, as if
+    measured, on any fresh clone or any CI run without the corpus secret."""
+    with pytest.raises(FileNotFoundError, match="TAILOR_EVAL_CORPUS"):
+        load_snapshot(path=tmp_path / "absent.jsonl")
 ```
 
 - [ ] **Step 4: Run the test to verify it fails**
@@ -580,7 +635,21 @@ def _require_unique(items: list, field: str, name: str) -> None:
 
 
 def load_snapshot(path: Path | None = None) -> list[SnapshotEntry]:
-    entries = [SnapshotEntry.model_validate(row) for row in _read_jsonl(path or corpus_dir() / "library_snapshot.jsonl")]
+    """Load the library corpus. Raises when it is missing rather than returning an empty list.
+
+    The real snapshot is gitignored, so on a fresh clone or a CI run without the secret this file
+    simply is not there. `_read_jsonl` treats a missing file as empty, which would quietly evaluate
+    every case against a library containing nothing: recall@5 of 0.0 and every claim unsupported,
+    reported as if measured. Failing here names the real cause.
+    """
+    path = path or corpus_dir() / "library_snapshot.jsonl"
+    if not path.exists():
+        raise FileNotFoundError(
+            f"{path} is missing. It is gitignored on purpose because it holds Basil's real library. "
+            "Locally: `python -m app.evals.cli export-library`. "
+            "In CI: set the TAILOR_EVAL_CORPUS secret and run `unpack-secret` first."
+        )
+    entries = [SnapshotEntry.model_validate(row) for row in _read_jsonl(path)]
     _require_unique(entries, "source_ref", "library_snapshot.jsonl")
     return entries
 
@@ -666,9 +735,34 @@ def case_to_brief(case: EvalCase) -> ResearchBrief:
     return ResearchBrief(summary=case.brief)
 ```
 
-- [ ] **Step 6: Export the library snapshot**
+- [ ] **Step 5a: Write the synthetic test fixture**
 
-Run against the live stack. The `not in` list is the 11 per-company tailoring notes from decision 10; they are meta-commentary about how Basil tailored a past resume, not evidence about his experience, and they were consuming half the draft prompt's evidence window.
+This is what CI loads. It carries the real `source_ref` values so a mistyped retrieval label is still caught, and entirely invented content so no resume material is committed. Create `api/tests/fixtures/library_snapshot.jsonl`:
+
+```jsonl
+{"source_ref": "master.md#projects-lattice", "title": "Lattice", "content": "Fictional fixture content. A multi-agent orchestration system with a bandit-based router and DAG workflows.", "source": "master_md", "category": "projects", "details": {}, "verified": true}
+{"source_ref": "master.md#projects-agent-garden", "title": "Agent Garden", "content": "Fictional fixture content. A sandbox for running many small agents side by side.", "source": "master_md", "category": "projects", "details": {}, "verified": true}
+{"source_ref": "master.md#projects-solpredict", "title": "SolPredict", "content": "Fictional fixture content. A machine learning model predicting solubility for small molecules.", "source": "master_md", "category": "projects", "details": {}, "verified": true}
+{"source_ref": "master.md#projects-hermes", "title": "Hermes", "content": "Fictional fixture content. Browser automation that reverse engineers an undocumented integration.", "source": "master_md", "category": "projects", "details": {}, "verified": true}
+{"source_ref": "master.md#projects-biotron", "title": "BioTron", "content": "Fictional fixture content. A lab automation project for biology workflows.", "source": "master_md", "category": "projects", "details": {}, "verified": true}
+{"source_ref": "master.md#projects-archie", "title": "Archie", "content": "Fictional fixture content. An architecture assistant built at a hackathon.", "source": "master_md", "category": "projects", "details": {}, "verified": true}
+{"source_ref": "master.md#experience-software-engineer-intern", "title": "Software Engineer Intern", "content": "Fictional fixture content. Backend work on internal services during a summer internship.", "source": "master_md", "category": "experience", "details": {}, "verified": true}
+{"source_ref": "master.md#experience-database-activity-monitoring-governance-analyst", "title": "Database Activity Monitoring Governance Analyst", "content": "Fictional fixture content. Database activity monitoring and security governance work.", "source": "master_md", "category": "experience", "details": {}, "verified": true}
+{"source_ref": "master.md#skills", "title": "Skills", "content": "Fictional fixture content. Python, TypeScript, Postgres, Docker, and assorted frameworks.", "source": "master_md", "category": "skills", "details": {}, "verified": true}
+{"source_ref": "master.md#backlog-notes-langgraph-langchain", "title": "LangGraph / LangChain", "content": "Fictional fixture content. Notes on building agentic workflows with LangGraph.", "source": "master_md", "category": "skills", "details": {}, "verified": true}
+{"source_ref": "master.md#education-university-of-illinois-urbana-champaign", "title": "University of Illinois Urbana-Champaign", "content": "Fictional fixture content. Undergraduate degree and relevant coursework.", "source": "master_md", "category": "skills", "details": {}, "verified": true}
+{"source_ref": "master.md#backlog-notes-divhacks-2026", "title": "DivHacks 2026", "content": "Fictional fixture content. A hackathon project and what it won.", "source": "master_md", "category": "backlog-notes", "details": {}, "verified": true}
+{"source_ref": "master.md#backlog-notes-summerhacks-2026", "title": "SummerHacks 2026", "content": "Fictional fixture content. A second hackathon project.", "source": "master_md", "category": "backlog-notes", "details": {}, "verified": true}
+{"source_ref": "master.md#backlog-notes-hobbies-outside-of-tech-answers", "title": "Hobbies / outside of tech answers", "content": "Fictional fixture content. Interests away from a keyboard.", "source": "master_md", "category": "backlog-notes", "details": {}, "verified": true}
+{"source_ref": "master.md#backlog-notes-personal-color-old-school-gym-find", "title": "Personal color: old-school gym find", "content": "Fictional fixture content. A story about finding a gym.", "source": "master_md", "category": "backlog-notes", "details": {}, "verified": true}
+{"source_ref": "master.md#backlog-notes-personal-color-coffee-shop-hopping-coffee-chats", "title": "Personal color: coffee shop hopping and coffee chats", "content": "Fictional fixture content. A story about networking over coffee.", "source": "master_md", "category": "backlog-notes", "details": {}, "verified": true}
+```
+
+Every `content` value starts with "Fictional fixture content." so nobody can mistake this file for the real library, and every `source_ref` matches one used by the retrieval labels in Step 7.
+
+- [ ] **Step 6: Export the real library snapshot to the gitignored path**
+
+This writes Basil's real content, including his phone number and personal email, to a file `.gitignore` covers. Confirm Step 2's check passed before running it. The `not in` list is the 11 per-company tailoring notes from decision 10; they are meta-commentary about how Basil tailored a past resume, not evidence about his experience, and they were consuming half the draft prompt's evidence window.
 
 ```bash
 cd /Users/basilliu/Projects/tailor
@@ -688,10 +782,12 @@ order by source_ref;
 `%variant%` catches ten of them; Company D is the eleventh and is named separately because its `source_ref` does not carry the word. Create the directory first if psql complains. Then confirm:
 
 ```bash
-wc -l api/evals/corpus/library_snapshot.jsonl   # expect 20
-grep -c variant api/evals/corpus/library_snapshot.jsonl   # expect 0 matching lines
-head -c 200 api/evals/corpus/library_snapshot.jsonl
+wc -l api/evals/corpus/library_snapshot.jsonl        # expect 20, about 49 KB
+git status --porcelain api/evals/corpus/             # expect NO output
+git check-ignore -v api/evals/corpus/library_snapshot.jsonl   # expect the .gitignore rule
 ```
+
+The middle command is the one that matters. If the file shows up as untracked, stop and fix `.gitignore` before doing anything else.
 
 If any line is not valid JSON, fix the export rather than hand-editing the file. Task 7 adds an `export-library` CLI command that replaces this one-off, but the file is needed now to write the retrieval labels against.
 
@@ -847,7 +943,11 @@ Create `api/tests/test_evals_retrieval.py`:
 ```python
 import pytest
 
+import pathlib
+
 from app.evals.corpus import RetrievalCase, install_snapshot, load_snapshot
+
+FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "library_snapshot.jsonl"
 from app.evals.retrieval import recall_at_k, run_retrieval_eval
 from app.library.embedder import FakeEmbedder
 
@@ -874,7 +974,7 @@ def test_recall_at_k_rejects_an_unlabelled_case():
 
 
 def test_the_retrieval_eval_reports_both_modes_over_the_real_snapshot(session):
-    install_snapshot(session, FakeEmbedder(), load_snapshot())
+    install_snapshot(session, FakeEmbedder(), load_snapshot(path=FIXTURE))
     cases = [
         RetrievalCase(
             case_id="langgraph",
@@ -903,7 +1003,7 @@ def test_the_retrieval_eval_reports_both_modes_over_the_real_snapshot(session):
 def test_the_retrieval_eval_only_ever_sees_verified_entries(session):
     """The eval must measure the corpus drafts can actually cite, or the number describes a
     retrieval system the product does not use."""
-    install_snapshot(session, FakeEmbedder(), load_snapshot())
+    install_snapshot(session, FakeEmbedder(), load_snapshot(path=FIXTURE))
     cases = [
         RetrievalCase(case_id="skills", query="programming languages", relevant_refs=["master.md#skills"])
     ]
@@ -1556,7 +1656,11 @@ This ties the corpus to the real `draft_node` and produces the JSON everything d
 Create `api/tests/test_evals_run.py`:
 
 ```python
+import pathlib
+
 from app.evals.corpus import EvalCase, VoiceSample, install_snapshot, load_snapshot
+
+FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "library_snapshot.jsonl"
 from app.evals.run import run_eval
 from app.library.embedder import FakeEmbedder
 from app.models import Job
@@ -1640,7 +1744,7 @@ def _voice(n=3):
 
 
 def test_the_runner_produces_one_outcome_per_case(session, tmp_path):
-    install_snapshot(session, FakeEmbedder(), load_snapshot())
+    install_snapshot(session, FakeEmbedder(), load_snapshot(path=FIXTURE))
     report = run_eval(
         session, FakeGenerator(), FakeJudge(), FakeEmbedder(), _cases(2), _voice(),
         artifacts_dir=tmp_path,
@@ -1652,7 +1756,7 @@ def test_the_runner_produces_one_outcome_per_case(session, tmp_path):
 
 
 def test_the_runner_reports_axis_means(session, tmp_path):
-    install_snapshot(session, FakeEmbedder(), load_snapshot())
+    install_snapshot(session, FakeEmbedder(), load_snapshot(path=FIXTURE))
     report = run_eval(
         session, FakeGenerator(), FakeJudge({"grounding": 5, "voice": 3, "coverage": 4}),
         FakeEmbedder(), _cases(2), _voice(), artifacts_dir=tmp_path,
@@ -1663,7 +1767,7 @@ def test_the_runner_reports_axis_means(session, tmp_path):
 
 
 def test_the_runner_counts_deterministic_grounding_signals(session, tmp_path):
-    install_snapshot(session, FakeEmbedder(), load_snapshot())
+    install_snapshot(session, FakeEmbedder(), load_snapshot(path=FIXTURE))
     report = run_eval(
         session, FakeGenerator(unsupported=["I led a team of 40"]), FakeJudge(),
         FakeEmbedder(), _cases(1), _voice(), artifacts_dir=tmp_path,
@@ -1677,7 +1781,7 @@ def test_the_runner_never_writes_into_the_jobs_table(session, tmp_path):
     it back; the board is Basil's real pipeline."""
     from sqlalchemy import select
 
-    install_snapshot(session, FakeEmbedder(), load_snapshot())
+    install_snapshot(session, FakeEmbedder(), load_snapshot(path=FIXTURE))
     before = len(session.scalars(select(Job)).all())
     run_eval(session, FakeGenerator(), FakeJudge(), FakeEmbedder(), _cases(2), _voice(), artifacts_dir=tmp_path)
     after = session.scalars(select(Job)).all()
@@ -1695,7 +1799,7 @@ def test_one_failing_case_does_not_abort_the_run(session, tmp_path):
                 raise RuntimeError("model unavailable")
             return super().parse(**kwargs)
 
-    install_snapshot(session, FakeEmbedder(), load_snapshot())
+    install_snapshot(session, FakeEmbedder(), load_snapshot(path=FIXTURE))
     report = run_eval(session, Flaky(), FakeJudge(), FakeEmbedder(), _cases(2), _voice(), artifacts_dir=tmp_path)
     assert report.case_count == 2
     assert report.failed_cases == 1
@@ -1705,7 +1809,7 @@ def test_one_failing_case_does_not_abort_the_run(session, tmp_path):
 def test_the_report_serialises_to_json(session, tmp_path):
     import json
 
-    install_snapshot(session, FakeEmbedder(), load_snapshot())
+    install_snapshot(session, FakeEmbedder(), load_snapshot(path=FIXTURE))
     report = run_eval(session, FakeGenerator(), FakeJudge(), FakeEmbedder(), _cases(1), _voice(), artifacts_dir=tmp_path)
     blob = json.loads(json.dumps(report.to_dict()))
     assert blob["case_count"] == 1
@@ -1715,7 +1819,7 @@ def test_the_report_serialises_to_json(session, tmp_path):
 
 
 def test_the_report_records_a_thin_voice_corpus(session, tmp_path):
-    install_snapshot(session, FakeEmbedder(), load_snapshot())
+    install_snapshot(session, FakeEmbedder(), load_snapshot(path=FIXTURE))
     report = run_eval(session, FakeGenerator(), FakeJudge(), FakeEmbedder(), _cases(1), _voice(1), artifacts_dir=tmp_path)
     assert report.voice_corpus_size == 1
     assert "voice" not in report.to_dict()["axes"]
@@ -2593,9 +2697,54 @@ def _write(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload, indent=2) + "\n")
 
 
+@cli.command("pack-secret")
+def pack_secret():
+    """Print the gzipped base64 corpus blob to paste into the TAILOR_EVAL_CORPUS repo secret.
+
+    Basil's library and accepted answers are never committed, so this is how CI gets them. Measured
+    at 24,672 bytes for the 20-entry snapshot, well inside GitHub's 48,000 byte secret limit.
+    """
+    import base64
+    import gzip
+    import io
+    import tarfile
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name in ("library_snapshot.jsonl", "voice_samples.jsonl"):
+            path = corpus_dir() / name
+            if path.exists():
+                tar.add(path, arcname=name)
+    typer.echo(base64.b64encode(gzip.compress(buf.getvalue())).decode())
+
+
+@cli.command("unpack-secret")
+def unpack_secret():
+    """Restore the corpus from TAILOR_EVAL_CORPUS in the environment. Used by CI, not by hand."""
+    import base64
+    import gzip
+    import io
+    import os
+    import tarfile
+
+    blob = os.environ.get("TAILOR_EVAL_CORPUS", "")
+    if not blob:
+        typer.echo("TAILOR_EVAL_CORPUS is not set")
+        raise typer.Exit(1)
+    raw = gzip.decompress(base64.b64decode(blob))
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r") as tar:
+        for member in tar.getmembers():
+            # Refuse anything that is not one of the two expected plain files, so a malformed or
+            # tampered secret cannot write outside the corpus directory.
+            if member.name not in {"library_snapshot.jsonl", "voice_samples.jsonl"} or not member.isfile():
+                raise ValueError(f"unexpected member in corpus archive: {member.name}")
+        tar.extractall(corpus_dir())
+    typer.echo(f"restored corpus into {corpus_dir()}")
+
+
 @cli.command("export-library")
 def export_library():
-    """Refresh the committed library snapshot from the local verified library."""
+    """Refresh the local library snapshot from the live verified library. Gitignored on purpose."""
     with SessionLocal() as session:
         rows = session.scalars(
             select(LibraryEntry).where(LibraryEntry.verified.is_(True)).order_by(LibraryEntry.source_ref)
@@ -2799,6 +2948,19 @@ def consistency_cmd(
             f"{axis:>10}: n={value.n}  exact={value.exact:.0%}  "
             f"mae={value.mean_absolute_error:.2f}  -> tolerance {tolerance[axis]:.2f}"
         )
+
+
+@cli.command("redact")
+def redact_cmd(
+    report: Path = typer.Option(REPORTS / "latest.json", "--report"),
+    out: Path = typer.Option(REPORTS / "summary.json", "--out"),
+):
+    """Drop the generated answers, keeping scores and rationales. What CI is allowed to upload."""
+    blob = json.loads(report.read_text())
+    for outcome in blob.get("outcomes", []):
+        outcome.pop("answer", None)
+    _write(out, blob)
+    typer.echo(f"redacted {report} -> {out}")
 
 
 @cli.command("baseline")
@@ -3597,17 +3759,30 @@ jobs:
       - name: Install
         working-directory: api
         run: uv sync --locked
+      # Basil's library and accepted answers are never committed. They arrive as one gzipped base64
+      # secret, are written to the gitignored corpus paths, and never touch a log or an artifact.
+      - name: Restore the eval corpus
+        working-directory: api
+        env:
+          TAILOR_EVAL_CORPUS: ${{ secrets.TAILOR_EVAL_CORPUS }}
+        run: uv run python -m app.evals.cli unpack-secret
       - name: Run the eval suite
         working-directory: api
         run: uv run python -m app.evals.cli run --out evals/reports/latest.json
       - name: Gate against the committed baseline
         working-directory: api
         run: uv run python -m app.evals.cli gate --report evals/reports/latest.json
+      # The full report embeds every generated answer, which is Basil's material rephrased. Only the
+      # aggregate numbers and the judge rationales leave the runner.
+      - name: Strip generated answers from the uploaded report
+        if: always()
+        working-directory: api
+        run: uv run python -m app.evals.cli redact --report evals/reports/latest.json --out evals/reports/summary.json
       - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: eval-report
-          path: api/evals/reports/
+          path: api/evals/reports/summary.json
           retention-days: 30
 ```
 
@@ -3872,7 +4047,7 @@ In `README.md`, add an "Evals" section with the real numbers from Steps 2, 3 and
 
 In `docs/notes/backlog.md`, add three entries:
 
-1. **The eval library snapshot contains personal content.** `api/evals/corpus/library_snapshot.jsonl` holds Basil's real resume material, committed so CI can reproduce recall numbers. Fine while the repo is private; forced by the same trigger as the existing resume-template contact-details item.
+1. **The library snapshot is gitignored and lives in a repo secret.** `api/evals/corpus/library_snapshot.jsonl` and `voice_samples.jsonl` hold Basil's resume material, his phone number, his personal email and his real application answers, so they are never committed; CI receives them through the `TAILOR_EVAL_CORPUS` secret. The consequence to record is maintenance, not exposure: the secret goes stale whenever `master.md` is re-imported, and `pack-secret` is how it is refreshed. The related `api/app/tailor/template.tex` contact-details item is unchanged and still open.
 2. **`past_answers` was never built.** Spec section 4 names a `past_answers` table as the voice corpus; Day 4 built `edits` instead and accepted answers live in `edits.after_text`. The voice eval reads from there. Forced by any work that needs accepted answers that did not come from an edit, such as importing `content/past-applications.md`.
 3. **Fact memories still cannot be injected.** Unchanged from Day 5, restated only if the existing entry does not already cover it. Do not duplicate it if it does.
 
@@ -3881,7 +4056,7 @@ Create `docs/notes/day7-startup.md` following the shape of `day6-startup.md`: wh
 Basil's action items must include, at minimum:
 
 1. Hand-label roughly 20 cases: `cd api && uv run python -m app.evals.cli label --report evals/reports/latest.json --count 20`, then `calibrate` to see agreement. Until this happens the judge is uncalibrated and the README says so.
-2. Set the `ANTHROPIC_API_KEY` and `VOYAGE_API_KEY` repository secrets so the eval workflow can run.
+2. Set three repository secrets so the eval workflow can run: `ANTHROPIC_API_KEY`, `VOYAGE_API_KEY`, and `TAILOR_EVAL_CORPUS`. Generate the third with `cd api && uv run python -m app.evals.cli pack-secret` and paste the output; it is the library and voice corpus, which is deliberately not in git. Refresh it whenever `master.md` is re-imported or more edits are accepted.
 3. Accept more draft edits while dogfooding: the voice corpus has too few accepted answers for the voice axis to be scored, and `export-voice` refreshes it.
 4. Optionally add Langfuse keys to `.env` if tracing was verified only in the negative.
 
