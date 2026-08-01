@@ -2,11 +2,38 @@
 
 A job-application copilot with a personal memory: paste a job link, an agent researches the company, tailors a LaTeX resume from a verified experience library, and drafts grounded application answers; a human reviews everything, and the system learns voice and preference rules from every edit.
 
-**Status: Day 5 of 7 implemented (2026-08-01).** Tailor now opens on a responsive seven-stage application board (Saved, Researched, Drafted, In review, Ready, Submitted, Replied) that keeps durable application status separate from worker lifecycle; every generated resume and answer is an immutable numbered version; and the job dossier exposes the structured research brief, verified resume evidence, compiled PDF with a `.tex` fallback, citations, unsupported claims, limit state, learned-memory attribution, and curated profile facts. Saved answer edits are authoritative, reject stale browser state, record exact character edit distance, and asynchronously extract one typed, embedded memory. Active memories now feed back into future resume and answer prompts, and Tailor's application pipeline, drafts, memories, and profile facts are available through a five-tool MCP server.
+**Status: Day 6 of 7 implemented (2026-08-01).** Tailor now opens on a responsive seven-stage application board (Saved, Researched, Drafted, In review, Ready, Submitted, Replied) that keeps durable application status separate from worker lifecycle; every generated resume and answer is an immutable numbered version; and the job dossier exposes the structured research brief, verified resume evidence, compiled PDF with a `.tex` fallback, citations, unsupported claims, limit state, learned-memory attribution, and curated profile facts. Saved answer edits are authoritative, reject stale browser state, record exact character edit distance, and asynchronously extract one typed, embedded memory. Active memories now feed back into future resume and answer prompts, Tailor's application pipeline, drafts, memories, and profile facts are available through a five-tool MCP server, and a separate eval harness measures draft quality and retrieval without writing into the application board.
 
 The four-stage pipeline underneath is unchanged: ingest the posting, research the company, tailor and compile an entry-grounded resume, then draft cited answers for every application question. Tailoring uses verified-only, category-supplemented retrieval, stops the run rather than guessing when the library holds no verified experience, projects or skills entry, and prints the library's own titles, dates and numbers rather than the model's. Numeric grounding also preserves qualifiers and local claim context, preventing a count from being reassigned to an unrelated policy, pipeline, or subject. Drafting accepts citations only from retrieved verified entries and checks every stated word and character limit.
 
 For local use, copy `.env.example` to `.env`, provide the API keys, run `docker compose up --build`, then open `http://localhost:3000`, add an application, and start its run explicitly. The API and worker images include TeX Live so they can compile the vendored pdfTeX resume template; the images are intentionally large as a result.
+
+## Evals
+
+The committed baseline covers 30 representative application questions at the draft stage only. With `claude-opus-5` generating and `claude-sonnet-5` judging, the first complete real run scored grounding 4.90/5 and job-description coverage 3.37/5, with 0 failed cases, 6 answers carrying visibly flagged unsupported claims, and 1 answer visibly flagged over its stated limit. Voice was skipped because the private voice corpus has 1 accepted answer and the minimum is 3. Judge-human agreement is not yet measured; the harness reports it after Basil hand-labels outputs, so these judge scores are not presented as calibrated human-quality measurements.
+
+Run-to-run noise was measured on the portion of a repeat run completed before the Anthropic account exhausted its credit balance: grounding mean absolute error was 0.16 across 25 matched cases and coverage mean absolute error was 0.25 across 24. The regression gate therefore uses measured tolerances of 0.20 and 0.25 respectively. A complete repeat and the planned `claude-opus-5` judge comparison remain pending restored API credit, and the voice tolerance remains unused while that axis is skipped.
+
+The separate retrieval corpus has 12 labelled queries. Real Voyage embeddings produced recall@5 of 0.958 for hybrid search and 0.958 for vector-only search, a measured delta of 0.000. Both modes missed one of two expected entries on the same retrieval-augmented-generation case, so this corpus currently shows no hybrid advantage.
+
+The real library snapshot and accepted-answer samples are gitignored because they contain private application material. Locally they are exported from the working database; CI restores the same files from the `TAILOR_EVAL_CORPUS` repository secret. Common commands are:
+
+```bash
+cd api
+FAKE_EMBEDDINGS=0 uv run python -m app.evals.cli retrieval
+FAKE_EMBEDDINGS=0 uv run python -m app.evals.cli run
+uv run python -m app.evals.cli gate --report evals/reports/latest.json
+uv run python -m app.evals.cli label --report evals/reports/latest.json --count 20
+uv run python -m app.evals.cli calibrate --report evals/reports/latest.json
+```
+
+## Tracing
+
+Every production pipeline run, node, and model generation is wrapped in optional Langfuse tracing. Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and `LANGFUSE_HOST` to enable it; leave the keys empty and the wrapper safely becomes a no-op. Node and run failures are marked on their spans, model generations carry token usage, and the worker flushes completed traces after each job. Day 6 verified the no-key path against the real Compose stack: the worker reported tracing disabled, reached its polling loop, and the API stayed healthy without tracing errors.
+
+## CI
+
+`.github/workflows/ci.yml` runs deterministic API tests and lint, web type checking, lint and build, and the fully mocked Playwright suite on every pull request and on pushes to `main`. `.github/workflows/evals.yml` runs the paid real-model eval on a daily schedule, by manual dispatch, and on pull requests that change generation, retrieval, corpus, baseline, or eval code. The paid workflow restores the private corpus from repository secrets, gates the result against the committed baseline, strips generated answers, and uploads only the redacted report even when the gate fails.
 
 ## MCP server
 
