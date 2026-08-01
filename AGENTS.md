@@ -21,11 +21,14 @@ firstmate (github.com/kunchenguid/firstmate) was evaluated and deliberately NOT 
 ## Quality gate (no-mistakes)
 
 This repo uses the no-mistakes push gate (github.com/kunchenguid/no-mistakes). Rules once implementation starts, tuned to keep AI-review token cost low:
-- Commit locally as often as you like during the day. Do not push mid-day.
-- Gate ONCE per working day, at the end of the day's work: `git push no-mistakes <branch>`. One review run covers the whole day's diff. Never push straight to origin (the committed .githooks/pre-push hook blocks it for any agent or human; .claude/settings.json adds an earlier warning in Claude Code).
+- Commit locally as often as you like during the day.
+- Push a working branch to origin whenever it is useful: a backup, a draft PR, something for Basil to read. This does not consume a gate run. What the gate protects is main, and a branch push does not touch main.
+- Gate ONCE per working day, at the end of the day's work: `git push no-mistakes <branch>`. One review run covers the whole day's diff, and it is what has to happen before the day's work is merged.
 - Extra gated runs only when Basil explicitly asks (e.g. before a deploy or after a risky refactor).
-- Trivial non-code pushes (docs typos, notes) may go direct to origin with `git push --no-verify origin <branch>`.
+- **Never push to main or master, never force-push, never merge your own work.** The committed .githooks/pre-push hook enforces this for any agent or human by inspecting the destination ref; .claude/settings.json mirrors it for earlier feedback in Claude Code. Merging is Basil's call.
 - If the gate reports findings, fix them or surface them to Basil; do not bypass the gate to avoid a finding.
+
+This replaced an earlier rule that blocked every push to origin. That rule protected main no better, since a branch push cannot land on main, and it meant no agent could save work or share a plan without Basil running a command by hand. The gate is a pre-merge review, not a pre-push toll booth.
 
 ## Learning area (learning/)
 
