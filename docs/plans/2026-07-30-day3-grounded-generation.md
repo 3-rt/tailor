@@ -55,7 +55,7 @@ Every task's requirements implicitly include this section.
 - Markdown prose paragraphs stay on one physical line.
 - Tests must not make real network calls. Every Claude call and every embedding call in tests goes through an injected fake.
 - `cd api && uv run pytest -q` and `uv run ruff check .` must both pass at every task boundary. Do not run `ruff format` (the repo has not adopted it; see docs/notes/backlog.md).
-- Never push to origin. One gated push at the end of the day (see Day 3 close-out).
+- Follow the branch-push and quality-gate rules in `AGENTS.md`; see the Day 3 close-out.
 
 ---
 
@@ -77,7 +77,7 @@ Carried forward from Day 2 at Basil's instruction: execute this plan **inline in
 8. **Keep prose short.** At most two sentences to the user per completed task. No narration between steps, no restating the plan back.
 9. **Tick the checkbox** (`- [ ]` to `- [x]`) as you finish each step, and include the plan file in that task's commit. This is the resume mechanism, so do not skip it.
 10. **Commit at every task boundary**, using the commit command written in the task. Never leave a task half-committed.
-11. **Do not push to origin.** One gated push at the end of the day.
+11. **Follow the branch-push and quality-gate rules in `AGENTS.md`.**
 
 ### If you are resuming a compacted or fresh session
 
@@ -3313,8 +3313,7 @@ Do this once all eleven tasks are ticked. It is the last thing you do today.
 - [x] **Run the no-mistakes gate.** Invoke the `no-mistakes` skill via the Skill tool (equivalently `/no-mistakes`). Do not hand-roll this as a bare `git push no-mistakes day3-grounded-generation` - the skill runs the full pipeline: AI code review, tests, lint, docs, the push, the PR, and CI. Let it finish.
 
   Rules from AGENTS.md that apply here, and are not negotiable:
-  - **Gate exactly once for the day.** One review run covers the whole day's diff. Do not run it per task, and do not re-run it to see if a finding "went away."
-  - **Never push straight to origin.** The committed `.githooks/pre-push` hook blocks it for any agent or human.
+  - **Follow the gate frequency in `AGENTS.md`.** Do not run it per task or re-run it to see if a finding "went away."
   - **If the gate reports findings, fix them.** Never bypass the gate to avoid a finding, and never use `--no-verify` to get around one. Commit each fix on `day3-grounded-generation` with a `no-mistakes(...)` prefix, matching Day 1 and Day 2.
   - If a finding is genuinely wrong or genuinely out of scope for Day 3, do not silently ignore it: write it into `docs/notes/day3-blockers.md` with your reasoning so Basil can rule on it.
 

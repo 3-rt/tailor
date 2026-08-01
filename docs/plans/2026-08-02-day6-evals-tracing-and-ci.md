@@ -3932,7 +3932,7 @@ git commit -m "test: pin the eval, tracing and retrieval boundaries"
 
 ---
 
-### Task 11: Real eval run, calibration, documentation, and the daily gate
+### Task 11: Real eval run, calibration, documentation, and the gate
 
 Nothing here is optional. A Day 6 that ends with a harness and no numbers has not delivered Day 6.
 
@@ -4060,7 +4060,7 @@ Basil's action items must include, at minimum:
 3. Accept more draft edits while dogfooding: the voice corpus has too few accepted answers for the voice axis to be scored, and `export-voice` refreshes it.
 4. Optionally add Langfuse keys to `.env` if tracing was verified only in the negative.
 
-- [ ] **Step 11: Commit and run the daily gate**
+- [ ] **Step 11: Commit and run the gate**
 
 ```bash
 git add README.md docs/notes api/evals/baselines api/evals/corpus
@@ -4068,7 +4068,7 @@ git commit -m "docs: record the Day 6 eval numbers and the Day 7 handoff"
 git push no-mistakes day6-evals-tracing-and-ci
 ```
 
-One gated push covers the whole day's diff. Do not commit `api/evals/reports/`; it is gitignored. If the gate reports findings, fix them or surface them to Basil. Do not bypass the gate to avoid a finding.
+Run the gate according to `AGENTS.md`. Do not commit `api/evals/reports/`; it is gitignored. If the gate reports findings, fix them or surface them to Basil. Do not bypass the gate to avoid a finding.
 
 - [ ] **Step 12: Open the pull request**
 

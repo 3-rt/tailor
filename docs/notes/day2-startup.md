@@ -36,4 +36,4 @@ None. Everything he needed to supply is supplied. If a task turns out to need so
 
 All ten tasks ticked, nothing left uncommitted, `cd api && uv run pytest -q` green, `ruff check .` clean, and one real job run end to end through the live Anthropic API producing a brief with genuine source URLs.
 
-Then run the close-out at the bottom of the plan. The important part: **invoke the `no-mistakes` skill** (not a bare `git push`) to gate the day's work. It runs review, tests, lint, docs, push, PR, and CI in one pass. Gate exactly once for the whole day, fix any findings rather than bypassing them, and never push straight to origin. Finish by writing `docs/notes/day3-startup.md` in the same shape as this file, with the PR number at the top, so tomorrow starts cold-startable too. Do not start Day 3.
+Then run the close-out at the bottom of the plan. Follow the current no-mistakes quality-gate and branch-push rules in `AGENTS.md`, fix findings rather than bypassing them, and finish by writing `docs/notes/day3-startup.md` in the same shape as this file, with the PR number at the top, so tomorrow starts cold-startable too. Do not start Day 3.

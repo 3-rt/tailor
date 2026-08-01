@@ -8,7 +8,7 @@
 # branch, or opening a draft PR without a human running the command by hand.
 #
 # So: pushes targeting main or master are blocked, pushes to any other branch are allowed, and the
-# once-daily `git push no-mistakes <branch>` review before merge is unchanged.
+# quality-gate workflow and frequency remain owned by AGENTS.md.
 #
 # Works for any agent or human, not just one coding harness. Override: --no-verify.
 remote="$1"
