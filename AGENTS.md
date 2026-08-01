@@ -21,9 +21,9 @@ firstmate (github.com/kunchenguid/firstmate) was evaluated and deliberately NOT 
 ## Quality gate (no-mistakes)
 
 This repo uses the no-mistakes push gate (github.com/kunchenguid/no-mistakes). Rules once implementation starts, tuned to keep AI-review token cost low:
-- Commit locally as often as you like during the day.
+- Commit locally as often as you like.
 - Push a working branch to origin whenever it is useful: a backup, a draft PR, something for Basil to read. This does not consume a gate run. What the gate protects is main, and a branch push does not touch main.
-- Gate ONCE per working day, at the end of the day's work: `git push no-mistakes <branch>`. One review run covers the whole day's diff, and it is what has to happen before the day's work is merged.
+- **Gate ONCE per execution run, at the end of it: `git push no-mistakes <branch>`.** The unit is the run, not the calendar. Basil's workflow is plan, then hand the plan to an agent to execute; by the end of one execution run there is enough work to justify exactly one review, and that review covers the whole run's diff. Do not gate mid-run, and do not gate again just because the clock rolled over into a new day.
 - Extra gated runs only when Basil explicitly asks (e.g. before a deploy or after a risky refactor).
 - **Never push to main or master, never force-push, never merge your own work.** The committed .githooks/pre-push hook enforces this for any agent or human by inspecting the destination ref; .claude/settings.json mirrors it for earlier feedback in Claude Code. Merging is Basil's call.
 - If the gate reports findings, fix them or surface them to Basil; do not bypass the gate to avoid a finding.

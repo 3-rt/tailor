@@ -25,7 +25,7 @@ Every task's requirements implicitly include this section.
 - Generated artifacts are immutable numbered versions. Never mutate a stored `drafts` or `resume_versions` row in place.
 - **Eval scores never enter pytest.** Tests check the machinery, evals check the intelligence (spec section 6). Every test added by this plan uses a fake judge, a fake LLM client, or the `FakeEmbedder`, and asserts on structure and arithmetic, never on a model's quality score. No test may make a live Anthropic or Voyage call.
 - **Tracing and evals are advisory.** A Langfuse outage, a bad key, or a raising exporter must never fail a pipeline run. A judge failure must never fail a draft.
-- Commit locally as often as you like during the day. Do not push mid-day. Gate once at the end of the day with `git push no-mistakes <branch>`. Never push straight to origin.
+- Commit locally as often as you like, and push the working branch to origin whenever it is useful; a branch push is free and does not consume a gate run. Gate ONCE at the end of this execution run with `git push no-mistakes <branch>`, covering the whole run's diff. Never push to main or master, never force-push, and never merge your own work; merging is Basil's.
 - Python must stay Ruff clean: `cd api && uv run ruff check`.
 - Web must stay clean: `cd web && npx eslint . && npx tsc --noEmit && npm run build`.
 - Baseline at the start of this plan: 332 backend tests pass, 18 Playwright cases pass, migrations at `0009`, 31 verified and 88 unverified library entries.
