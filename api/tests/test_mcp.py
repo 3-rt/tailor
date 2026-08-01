@@ -4,8 +4,10 @@ import pytest
 from mcp import Client
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
+from starlette.testclient import TestClient
 
 from app.library.embedder import FakeEmbedder
+from app.main import create_app
 from app.mcp.server import build_mcp_server
 from app.models import Draft, Edit, Job, Memory
 from tests.conftest import FakeRedis
@@ -225,3 +227,62 @@ async def test_add_memory_embeds_and_stores_one_memory(mcp_server, session):
     assert memory.content == "Lead with the takeaway."
     assert len(memory.embedding) > 0
     assert memory.active is True
+
+
+INITIALIZE = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "test", "version": "1"},
+    },
+}
+MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
+
+
+def test_mcp_is_mounted_and_open_when_no_token_is_configured(client):
+    response = client.post("/mcp/", json=INITIALIZE, headers=MCP_HEADERS)
+    assert response.status_code == 200
+
+
+def test_mcp_rejects_a_missing_or_wrong_token_when_one_is_configured(
+    client, monkeypatch
+):
+    from app.mcp import auth
+
+    monkeypatch.setattr(auth, "_configured_token", lambda: "s3cret")
+
+    assert client.post("/mcp/", json=INITIALIZE, headers=MCP_HEADERS).status_code == 401
+    assert (
+        client.post(
+            "/mcp/",
+            json=INITIALIZE,
+            headers={**MCP_HEADERS, "Authorization": "Bearer wrong"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/mcp/",
+            json=INITIALIZE,
+            headers={**MCP_HEADERS, "Authorization": "Bearer s3cret"},
+        ).status_code
+        == 200
+    )
+
+
+def test_the_rest_api_is_not_behind_the_mcp_gate(client, monkeypatch):
+    from app.mcp import auth
+
+    monkeypatch.setattr(auth, "_configured_token", lambda: "s3cret")
+    assert client.get("/health").status_code == 200
+
+
+def test_each_app_instance_owns_a_fresh_mcp_session_manager():
+    for _ in range(2):
+        with TestClient(create_app(), base_url="http://localhost:8000") as client:
+            response = client.post("/mcp/", json=INITIALIZE, headers=MCP_HEADERS)
+
+        assert response.status_code == 200
