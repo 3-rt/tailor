@@ -1,5 +1,6 @@
 import json
 import uuid
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from sqlalchemy import select
@@ -85,6 +86,35 @@ def test_create_job_flags_an_exact_duplicate_source(client):
     first = client.post("/jobs", json={"source": "https://boards.example/jobs/1"}).json()
     second = client.post("/jobs", json={"source": "https://boards.example/jobs/1"}).json()
     assert second["duplicate_of"] == first["id"]
+
+
+def test_create_job_selects_the_same_earliest_duplicate_when_timestamps_tie(
+    client, session
+):
+    source = "https://boards.example/jobs/tied"
+    timestamp = datetime(2026, 8, 1, tzinfo=UTC)
+    earliest = Job(
+        id=uuid.UUID("00000000-0000-4000-8000-000000000001"),
+        status="saved",
+        source_kind="url",
+        source_value=source,
+        created_at=timestamp,
+    )
+    later = Job(
+        id=uuid.UUID("00000000-0000-4000-8000-000000000002"),
+        status="saved",
+        source_kind="url",
+        source_value=source,
+        created_at=timestamp,
+    )
+    session.add_all([later, earliest])
+    session.commit()
+
+    first = client.post("/jobs", json={"source": source}).json()
+    second = client.post("/jobs", json={"source": source}).json()
+
+    assert first["duplicate_of"] == str(earliest.id)
+    assert second["duplicate_of"] == str(earliest.id)
 
 
 def test_create_job_rejects_empty_source(client):

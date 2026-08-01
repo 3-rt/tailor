@@ -7,6 +7,26 @@ import { BOARD_STATUSES, type BoardStatus, type JobSummary } from "@/lib/types";
 import { JobCard } from "@/components/job-card";
 import { JobIntake } from "@/components/job-intake";
 
+function useOverflow() {
+  const [node, setNode] = useState<HTMLDivElement | null>(null);
+  const ref = useCallback((element: HTMLDivElement | null) => {
+    setNode(element);
+  }, []);
+  const [overflowing, setOverflowing] = useState(false);
+
+  useEffect(() => {
+    if (!node) return;
+    const measure = () =>
+      setOverflowing(node.scrollWidth - node.clientWidth > 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [node]);
+
+  return { ref, overflowing };
+}
+
 export function PipelineBoard() {
   // null means the first response has not arrived. Deriving the loading state from that keeps a
   // poll from blanking the board out from under someone reading it.
@@ -14,6 +34,7 @@ export function PipelineBoard() {
   const [filter, setFilter] = useState<BoardStatus>("drafted");
   const [error, setError] = useState<string | null>(null);
   const loading = jobs === null;
+  const { ref: boardRef, overflowing } = useOverflow();
 
   const load = useCallback(async () => {
     try {
@@ -139,16 +160,35 @@ export function PipelineBoard() {
               ))}
             </select>
           </label>
-          <div className="hidden gap-3 overflow-x-auto pb-5 md:grid md:grid-cols-[repeat(7,minmax(17rem,1fr))]">
-            {BOARD_STATUSES.map((status) => (
-              <BoardColumn
-                key={status}
-                status={status}
-                jobs={grouped[status]}
-                onMove={move}
-                onRun={run}
-              />
-            ))}
+          <div className="relative hidden min-w-0 md:block">
+            <div
+              ref={boardRef}
+              className="grid gap-3 overflow-x-auto pb-5 md:grid-cols-[repeat(7,minmax(17rem,1fr))]"
+            >
+              {BOARD_STATUSES.map((status) => (
+                <BoardColumn
+                  key={status}
+                  status={status}
+                  jobs={grouped[status]}
+                  onMove={move}
+                  onRun={run}
+                />
+              ))}
+            </div>
+            {overflowing && (
+              <>
+                <div
+                  aria-hidden="true"
+                  className="from-paper pointer-events-none absolute inset-y-0 right-0 w-16 bg-gradient-to-l to-transparent"
+                />
+                <p
+                  data-testid="board-scroll-hint"
+                  className="text-muted-ink mt-1 text-right text-xs"
+                >
+                  Scroll sideways for Submitted and Replied
+                </p>
+              </>
+            )}
           </div>
           <div className="md:hidden">
             <BoardColumn

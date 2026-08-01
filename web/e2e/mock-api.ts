@@ -3,6 +3,7 @@ import type {
   Edit,
   JobSummary,
   Memory,
+  ProfileFact,
   ReviewPayload,
 } from "../src/lib/types";
 
@@ -45,6 +46,15 @@ export const MEMORIES: Memory[] = [
     content: "Prefer direct openings.",
     active: true,
     created_at: "2026-07-31T12:20:00Z",
+  },
+];
+
+export const PROFILE_FACTS: ProfileFact[] = [
+  {
+    key: "work_authorization",
+    label: "Work authorization",
+    value: "US citizen",
+    updated_at: "2026-07-31T00:00:00Z",
   },
 ];
 
@@ -101,6 +111,7 @@ export const REVIEW: ReviewPayload = {
         verified: true,
       },
     },
+    applied_memories: [MEMORIES[0]],
   },
   drafts: [
     {
@@ -121,6 +132,7 @@ export const REVIEW: ReviewPayload = {
       unsupported_claims: [],
       over_limit: false,
       latest_edit: null,
+      applied_memories: [MEMORIES[0]],
     },
   ],
 };
@@ -153,7 +165,10 @@ function json(route: Route, body: unknown, status = 200) {
   });
 }
 
-export async function mockApi(page: Page) {
+export async function mockApi(
+  page: Page,
+  options: { profileFactsError?: string } = {},
+) {
   // Each test gets its own copy, so a mutation in one spec cannot leak into the next.
   let jobs = structuredClone(JOBS);
   let review = structuredClone(REVIEW);
@@ -244,6 +259,12 @@ export async function mockApi(page: Page) {
     }
     if (path === "/memories" && request.method() === "GET") {
       return json(route, memories);
+    }
+    if (path === "/profile-facts" && request.method() === "GET") {
+      if (options.profileFactsError) {
+        return json(route, { detail: options.profileFactsError }, 503);
+      }
+      return json(route, PROFILE_FACTS);
     }
     if (path.startsWith("/memories/") && request.method() === "DELETE") {
       const id = path.split("/")[2];

@@ -11,6 +11,12 @@ from app.library.search import (
     format_search_results,
     search_library,
 )
+from app.memory.retrieve import (
+    TAILOR_K,
+    RetrievedMemory,
+    format_memories,
+    retrieve_memories,
+)
 from app.models import ResumeVersion
 from app.pipeline.deps import NodeDeps
 from app.pipeline.events import Usage
@@ -54,6 +60,7 @@ Basil's verified experience library. Each entry starts with the id you must cite
 ---
 {entries}
 ---
+{memories}
 
 Produce:
 - roles: the Experience entries worth including, most relevant first. Use the job titles, employers, locations and dates exactly as the library states them.
@@ -68,6 +75,17 @@ Rules:
 - Do not write a bullet about work the library does not describe.
 - Keep each bullet to one line of a resume, roughly 25 to 40 words.
 - Aim for 2 roles and 3 projects, at most 4 bullets each. This is a one page resume."""
+
+# Same boundary as the draft node. A memory may reorder or reword what the library already supports.
+# It may not introduce a role, a project, or a number, which is what _validate goes on enforcing
+# against the retrieved entries regardless of what any memory says.
+MEMORY_BLOCK = """
+What Basil has taught you by editing past answers. These are instructions about what to emphasise and how to word it, not evidence:
+---
+{memories}
+---
+Apply the ones that fit this posting. A memory is never a source: it can never be cited, and it can never justify a bullet, a number, or a date the library entries above do not already state.
+"""
 
 # Every number in a bullet has to survive from the entry it cites, and matching bare digits is not
 # enough: an entry saying "500 requests" must not license a bullet saying "over 500 users". A claim is
@@ -565,11 +583,20 @@ def tailor_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
     # every bullet was dropped fails inside render_resume, and "no usable entries" on its own does not
     # tell anyone why.
     plan: BulletPlan | None = None
+    memories: list[RetrievedMemory] = []
     usage = Usage.zero()
     try:
         results = _retrieve(session, embedder, state.parsed)
         if not results:
             raise ValueError("no verified library entries matched this posting")
+        memories = retrieve_memories(
+            session,
+            embedder,
+            _query(state.parsed),
+            company=state.parsed.company,
+            role=state.parsed.role,
+            k=TAILOR_K,
+        )
         drafted, usage = extract(
             deps.llm,
             TAILOR_PROMPT.format(
@@ -583,6 +610,11 @@ def tailor_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
                 if state.brief
                 else "no research available",
                 entries=format_search_results(results),
+                memories=MEMORY_BLOCK.format(
+                    memories=format_memories(memories)
+                )
+                if memories
+                else "",
             ),
             BulletPlan,
             max_tokens=8192,
@@ -597,7 +629,11 @@ def tailor_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
         if plan is not None and plan.dropped:
             reason = f"{reason}. dropped: {'; '.join(plan.dropped)}"
         return state.model_copy(
-            update={"failed_node": "tailor", "error": reason}
+            update={
+                "plan": plan,
+                "failed_node": "tailor",
+                "error": reason,
+            }
         ), usage + usage_of(exc)
 
     # Numbered before compiling so the PDF filename is unique per version and a re-run can never
@@ -628,6 +664,7 @@ def tailor_node(state: JobState, deps: NodeDeps) -> tuple[JobState, Usage]:
             tex=tex,
             pdf_path=pdf_path,
             compile_error=compile_error,
+            applied_memory_ids=[m.memory_id for m in memories],
         )
     )
     session.flush()

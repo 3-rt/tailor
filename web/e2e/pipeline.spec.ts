@@ -58,3 +58,13 @@ test("mobile uses one status filter instead of seven squeezed columns", async ({
     page.getByRole("region", { name: "Replied applications" }),
   ).toBeHidden();
 });
+
+test("tells the reader the board scrolls when columns overflow", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.getByTestId("board-scroll-hint")).toBeVisible();
+
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await expect(page.getByTestId("board-scroll-hint")).toBeHidden();
+});

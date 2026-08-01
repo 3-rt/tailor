@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CheckCircle2, RotateCcw } from "lucide-react";
+import { AppliedMemories } from "@/components/review/applied-memories";
 import { api } from "@/lib/api";
 import type { Edit, Memory, ReviewDraft } from "@/lib/types";
 
@@ -131,6 +132,10 @@ export function AnswerEditor({
               </p>
             ))}
           </aside>
+          <AppliedMemories
+            memories={draft.applied_memories}
+            artifactKind="draft"
+          />
         </div>
 
         <div className="grid content-start gap-4">

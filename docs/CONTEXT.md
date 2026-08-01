@@ -33,7 +33,7 @@ A job-application copilot with a personal memory. Basil's manual workflow today:
 4. Agent drafts grounded answers to application questions. Every factual claim carries a citation to the library entry it came from; claims without a source get flagged, never invented ("never invent facts" enforced by software).
 5. Review UI: when Basil edits a draft, the system diffs his edit against the draft and extracts a typed memory (voice rule / fact correction / preference, e.g. "stop reusing the same wording about Lattice"). Memories are embedded, stored, and retrieved into all future drafts. This preference-memory loop is the differentiator vs commodity auto-apply tools.
 6. Kanban pipeline dashboard replacing the Excel sheet: Saved, Researched, Drafted, In Review, Ready, Submitted, Replied.
-7. MCP server exposing ingest_job / get_pipeline / get_drafts / add_memory so he can fire a job link at it from any Claude chat.
+7. MCP server exposing ingest_job / get_pipeline / get_drafts / add_memory / get_profile_facts so he can fire a job link at it from any Claude chat.
 8. Lightweight eval suite: ~30 real-JD test cases, LLM-as-judge scoring grounding, voice match (vs his accepted past answers), and JD coverage; runs in GitHub Actions as a CI gate.
 
 Positioning (Basil approved): a copilot with a personal memory, grounded in a verified experience library, learns voice and preferences from edits, human approves everything, eval suite as the quality gate. Explicitly NOT an auto-apply spam bot.

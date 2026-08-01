@@ -19,6 +19,7 @@ import { ResearchBriefView } from "@/components/review/research-brief";
 import { ResumeReview } from "@/components/review/resume-review";
 import { AnswerEditor } from "@/components/review/answer-editor";
 import { MemoryPanel } from "@/components/review/memory-panel";
+import { ProfileFacts } from "@/components/review/profile-facts";
 
 export function JobReview({ jobId }: { jobId: string }) {
   const [review, setReview] = useState<ReviewPayload | null>(null);
@@ -192,7 +193,10 @@ export function JobReview({ jobId }: { jobId: string }) {
           )}
         </div>
         <div className="xl:sticky xl:top-24 xl:self-start">
-          <MemoryPanel memories={memories} onDeactivate={deactivateMemory} />
+          <div className="grid gap-10">
+            <MemoryPanel memories={memories} onDeactivate={deactivateMemory} />
+            <ProfileFacts />
+          </div>
         </div>
       </section>
     </main>

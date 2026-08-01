@@ -5,7 +5,7 @@ from app.library.chunker import Chunk
 from app.library.embedder import FakeEmbedder
 from app.library.importer import sync_chunks
 from app.library.search import SearchResult
-from app.models import Job, LibraryEntry, ResumeVersion
+from app.models import Job, LibraryEntry, Memory, ResumeVersion
 from app.pipeline.deps import NodeDeps
 from app.pipeline.events import Usage
 from app.pipeline.nodes.tailor import _numeric_claims, tailor_node
@@ -899,3 +899,110 @@ def test_tailor_rerun_keeps_numbered_resume_versions(
         f"{job.id}/resume-v1.pdf",
         f"{job.id}/resume-v2.pdf",
     ]
+
+
+def _memory(session, content, *, type="voice_rule", scope="global"):
+    memory = Memory(
+        type=type,
+        scope=scope,
+        content=content,
+        embedding=FakeEmbedder().embed([content])[0],
+    )
+    session.add(memory)
+    session.flush()
+    return memory
+
+
+def test_tailor_prompt_carries_memories_and_records_them(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    memory = _memory(
+        session,
+        "Put infrastructure work before frontend work.",
+        type="preference",
+    )
+    job = _job(session)
+    patched["set_plan"](_plan(ids))
+
+    tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert "Put infrastructure work before frontend work." in patched["prompt"]
+    assert "[preference]" in patched["prompt"]
+    assert "never be cited" in patched["prompt"]
+
+    stored = session.scalars(select(ResumeVersion)).one()
+    assert stored.applied_memory_ids == [str(memory.id)]
+
+
+def test_tailor_prompt_and_attribution_exclude_fact_memories(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    preference = _memory(
+        session,
+        "Put infrastructure work before frontend work.",
+        type="preference",
+    )
+    _memory(
+        session,
+        "Basil led the unverified Atlas launch.",
+        type="fact",
+    )
+    job = _job(session)
+    patched["set_plan"](_plan(ids))
+
+    tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert "Put infrastructure work before frontend work." in patched["prompt"]
+    assert "unverified Atlas launch" not in patched["prompt"]
+    assert session.scalars(select(ResumeVersion)).one().applied_memory_ids == [
+        str(preference.id)
+    ]
+
+
+def test_a_memory_cannot_license_a_number_the_entry_lacks(
+    session,
+    tmp_path,
+    patched,
+):
+    """The numeric guard is unchanged by memory retrieval: an invented metric is still dropped."""
+    ids = _seed(session)
+    _memory(
+        session,
+        "The router served 900 requests per second.",
+        type="fact",
+    )
+    job = _job(session)
+    patched["set_plan"](
+        _plan(
+            ids,
+            project_bullet="Shipped a router that served 900 requests per second",
+        )
+    )
+
+    state, _ = tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert state.plan is not None
+    assert state.plan.projects == []
+    assert any("900" in reason for reason in state.plan.dropped)
+
+
+def test_a_memory_scoped_to_another_company_never_reaches_the_tailor_prompt(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    _memory(session, "Mention the Globex pilot.", scope="company:Globex")
+    job = _job(session)
+    patched["set_plan"](_plan(ids))
+
+    tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert "Globex" not in patched["prompt"]
+    assert session.scalars(select(ResumeVersion)).one().applied_memory_ids == []

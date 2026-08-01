@@ -11,8 +11,13 @@ from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
 from app.db import get_session, get_session_factory
-from app.main import app
+from app.main import create_app
 from app.queue import get_redis
+
+
+@pytest.fixture(scope="session")
+def anyio_backend():
+    return "asyncio"
 
 
 @pytest.fixture(scope="session")
@@ -40,7 +45,8 @@ def session(test_engine):
     with maker() as s:
         s.execute(
             text(
-                "TRUNCATE edits, memories, library_entries, drafts, resume_versions, events, jobs "
+                "TRUNCATE edits, memories, library_entries, drafts, resume_versions, events, "
+                "profile_facts, jobs "
                 "RESTART IDENTITY CASCADE"
             )
         )
@@ -85,13 +91,14 @@ class FakeRedis:
 @pytest.fixture()
 def client(session, test_engine):
     fake_redis = FakeRedis()
-    app.dependency_overrides[get_session] = lambda: session
-    app.dependency_overrides[get_redis] = lambda: fake_redis
+    test_app = create_app()
+    test_app.dependency_overrides[get_session] = lambda: session
+    test_app.dependency_overrides[get_redis] = lambda: fake_redis
     # The SSE generator opens its own sessions; point them at the test database.
-    app.dependency_overrides[get_session_factory] = lambda: sessionmaker(
+    test_app.dependency_overrides[get_session_factory] = lambda: sessionmaker(
         bind=test_engine
     )
-    with TestClient(app) as test_client:
+    with TestClient(test_app, base_url="http://localhost:8000") as test_client:
         test_client.fake_redis = fake_redis
         yield test_client
-    app.dependency_overrides.clear()
+    test_app.dependency_overrides.clear()

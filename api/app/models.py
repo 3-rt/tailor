@@ -102,6 +102,7 @@ class ResumeVersion(Base):
     tex: Mapped[str] = mapped_column(Text)
     pdf_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     compile_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    applied_memory_ids: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -131,6 +132,7 @@ class Draft(Base):
     unsupported_claims: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
     over_limit: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    applied_memory_ids: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -156,6 +158,24 @@ class Memory(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
+    )
+
+
+class ProfileFact(Base):
+    """One canned answer to a standard application form field.
+
+    Deliberately outside the generation path. These answers are legal and compensation facts where an
+    invented value is a lie on a real application, so they are curated rather than drafted.
+    """
+
+    __tablename__ = "profile_facts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    key: Mapped[str] = mapped_column(Text, unique=True)
+    label: Mapped[str] = mapped_column(Text)
+    value: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
 

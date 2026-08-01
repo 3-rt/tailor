@@ -186,6 +186,38 @@ def test_review_returns_only_the_latest_generated_versions(client, session):
     ]
 
 
+def test_review_reports_the_memories_each_artifact_was_generated_under(client, session):
+    from app.library.embedder import FakeEmbedder
+    from app.models import Draft, Job, Memory
+
+    memory = Memory(
+        type="voice_rule",
+        scope="global",
+        content="Lead with the takeaway.",
+        embedding=FakeEmbedder().embed(["Lead with the takeaway."])[0],
+        active=False,
+    )
+    job = Job(status="in_review", source_kind="text", source_value="jd")
+    session.add_all([memory, job])
+    session.flush()
+    session.add(
+        Draft(
+            job_id=job.id,
+            question="Why us?",
+            answer="Because.",
+            applied_memory_ids=[str(memory.id), "not-a-uuid"],
+        )
+    )
+    session.commit()
+
+    body = client.get(f"/jobs/{job.id}/review").json()
+
+    applied = body["drafts"][0]["applied_memories"]
+    assert [m["content"] for m in applied] == ["Lead with the takeaway."]
+    # Deactivated memories still resolve: attribution is history, not current policy.
+    assert applied[0]["active"] is False
+
+
 def test_review_uses_the_latest_edit_as_current_answer(client, session):
     job = Job(status="in_review", source_kind="text", source_value="jd")
     session.add(job)
@@ -529,7 +561,7 @@ def test_memory_list_and_deactivate_are_human_controllable(
     session,
 ):
     memory = Memory(
-        type="voice_rule",
+        type="fact",
         scope="global",
         content="Prefer direct openings.",
         embedding=[0.0] * settings.embed_dim,

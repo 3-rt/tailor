@@ -4,7 +4,7 @@ from sqlalchemy import select
 from app.library.chunker import Chunk
 from app.library.embedder import FakeEmbedder
 from app.library.importer import sync_chunks
-from app.models import Draft, Job, LibraryEntry
+from app.models import Draft, Job, LibraryEntry, Memory
 from app.pipeline.deps import NodeDeps
 from app.pipeline.events import Usage
 from app.pipeline.nodes.draft import draft_node
@@ -482,3 +482,213 @@ def test_draft_rerun_increments_each_questions_version(
         .order_by(Draft.version)
     ).all()
     assert [row.version for row in rows] == [1, 2]
+
+
+def _memory(session, content, *, type="voice_rule", scope="global", active=True):
+    memory = Memory(
+        type=type,
+        scope=scope,
+        content=content,
+        embedding=FakeEmbedder().embed([content])[0],
+        active=active,
+    )
+    session.add(memory)
+    session.flush()
+    return memory
+
+
+def test_draft_prompt_carries_memories_as_instructions_not_evidence(
+    session,
+    tmp_path,
+    answers,
+):
+    """The memory block must be present, labelled, and explicitly not citable."""
+    ids = _seed(session)
+    _memory(session, "Lead with the takeaway in the first sentence.")
+    job = _job(session)
+    answers["queue"] = [
+        DraftedAnswer(
+            answer="I built Lattice.",
+            citations=[
+                Citation(
+                    claim="built Lattice",
+                    entry_id=ids["master.md#projects-lattice"],
+                )
+            ],
+        )
+    ]
+
+    draft_node(
+        _state(job, [Question(text="Why us?")]),
+        _deps(session, tmp_path),
+    )
+
+    prompt = answers["prompts"][0]
+    assert "Lead with the takeaway in the first sentence." in prompt
+    assert "[voice_rule]" in prompt
+    assert "never be cited" in prompt
+
+
+def test_draft_prompt_and_attribution_exclude_fact_memories(
+    session,
+    tmp_path,
+    answers,
+):
+    ids = _seed(session)
+    voice_rule = _memory(session, "Lead with the takeaway.")
+    _memory(
+        session,
+        "Basil led the unverified Atlas launch.",
+        type="fact",
+    )
+    job = _job(session)
+    answers["queue"] = [
+        DraftedAnswer(
+            answer="I built Lattice.",
+            citations=[
+                Citation(
+                    claim="built Lattice",
+                    entry_id=ids["master.md#projects-lattice"],
+                )
+            ],
+        )
+    ]
+
+    draft_node(
+        _state(job, [Question(text="Why us?")]),
+        _deps(session, tmp_path),
+    )
+
+    prompt = answers["prompts"][0]
+    assert "Lead with the takeaway." in prompt
+    assert "unverified Atlas launch" not in prompt
+    assert session.scalars(select(Draft)).one().applied_memory_ids == [
+        str(voice_rule.id)
+    ]
+
+
+def test_a_fact_memory_can_never_become_a_citation(
+    session,
+    tmp_path,
+    answers,
+):
+    """A memory id offered as a citation resolves to no entry, so the claim is flagged unsupported."""
+    _seed(session)
+    memory = _memory(
+        session,
+        "Basil shipped the router in 2025, not 2024.",
+        type="fact",
+    )
+    job = _job(session)
+    answers["queue"] = [
+        DraftedAnswer(
+            answer="I shipped the router in 2025.",
+            citations=[
+                Citation(
+                    claim="shipped the router in 2025",
+                    entry_id=str(memory.id),
+                )
+            ],
+        )
+    ]
+
+    state, _ = draft_node(
+        _state(job, [Question(text="Why us?")]),
+        _deps(session, tmp_path),
+    )
+
+    assert state.answers[0].citations == []
+    assert state.answers[0].unsupported_claims == [
+        "shipped the router in 2025"
+    ]
+    stored = session.scalars(select(Draft)).one()
+    assert stored.citations == []
+
+
+def test_draft_rows_record_the_memories_applied(
+    session,
+    tmp_path,
+    answers,
+):
+    ids = _seed(session)
+    memory = _memory(session, "Lead with the takeaway.")
+    job = _job(session)
+    answers["queue"] = [
+        DraftedAnswer(
+            answer="I built Lattice.",
+            citations=[
+                Citation(
+                    claim="built Lattice",
+                    entry_id=ids["master.md#projects-lattice"],
+                )
+            ],
+        )
+    ]
+
+    draft_node(
+        _state(job, [Question(text="Why us?")]),
+        _deps(session, tmp_path),
+    )
+
+    stored = session.scalars(select(Draft)).one()
+    assert stored.applied_memory_ids == [str(memory.id)]
+
+
+def test_a_memory_scoped_to_another_company_is_never_retrieved(
+    session,
+    tmp_path,
+    answers,
+):
+    """_state builds a job at Acme, so a Globex-scoped rule must not reach the prompt."""
+    ids = _seed(session)
+    _memory(session, "Mention the Globex pilot.", scope="company:Globex")
+    job = _job(session)
+    answers["queue"] = [
+        DraftedAnswer(
+            answer="I built Lattice.",
+            citations=[
+                Citation(
+                    claim="built Lattice",
+                    entry_id=ids["master.md#projects-lattice"],
+                )
+            ],
+        )
+    ]
+
+    draft_node(
+        _state(job, [Question(text="Why us?")]),
+        _deps(session, tmp_path),
+    )
+
+    prompt = answers["prompts"][0]
+    assert "Globex" not in prompt
+    assert session.scalars(select(Draft)).one().applied_memory_ids == []
+
+
+def test_draft_prompt_has_no_memory_block_when_nothing_is_stored(
+    session,
+    tmp_path,
+    answers,
+):
+    ids = _seed(session)
+    job = _job(session)
+    answers["queue"] = [
+        DraftedAnswer(
+            answer="I built Lattice.",
+            citations=[
+                Citation(
+                    claim="built Lattice",
+                    entry_id=ids["master.md#projects-lattice"],
+                )
+            ],
+        )
+    ]
+
+    draft_node(
+        _state(job, [Question(text="Why us?")]),
+        _deps(session, tmp_path),
+    )
+
+    prompt = answers["prompts"][0]
+    assert "never be cited" not in prompt
+    assert "[voice_rule]" not in prompt

@@ -1,5 +1,6 @@
 import json
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Job
@@ -16,6 +17,28 @@ BOARD_STATUSES = (
     "replied",
 )
 ACTIVE_RUN_STATUSES = {"queued", "running"}
+
+
+def save_job(session: Session, source: str) -> tuple[Job, Job | None]:
+    """Save one posting and report the earliest existing job with the identical source.
+
+    Duplicate detection is a flag rather than a block: the same posting legitimately gets saved
+    twice, and only Basil can say whether it is the same application. Shared so the REST route and
+    the MCP tool cannot drift apart on what saving a job means.
+    """
+    existing = session.scalars(
+        select(Job)
+        .where(Job.source_value == source)
+        .order_by(Job.created_at, Job.id)
+    ).first()
+    job = Job(
+        status="saved",
+        source_kind="url" if source.startswith(("http://", "https://")) else "text",
+        source_value=source,
+    )
+    session.add(job)
+    session.commit()
+    return job, existing
 
 
 def work_payload(kind: str, id: str) -> str:

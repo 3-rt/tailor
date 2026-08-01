@@ -3,13 +3,14 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.jobs import work_payload
 from app.memory.distance import edit_distance
-from app.models import Draft, Edit, Job, Memory
+from app.models import Draft, Edit, Job, Memory, ProfileFact
 from app.pipeline.events import record_event
 from app.pipeline.state import ResearchBrief
 from app.queue import enqueue_raw, get_redis
@@ -245,4 +246,75 @@ def deactivate_memory(
     if memory is None:
         raise HTTPException(status_code=404, detail="memory not found")
     memory.active = False
+    session.commit()
+
+
+class SaveProfileFact(BaseModel):
+    label: str
+    value: str
+
+    @field_validator("label", "value")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("profile facts must not be blank")
+        return value.strip()
+
+
+def _profile_dict(fact: ProfileFact) -> dict:
+    return {
+        "key": fact.key,
+        "label": fact.label,
+        "value": fact.value,
+        "updated_at": (
+            fact.updated_at.isoformat() if fact.updated_at else None
+        ),
+    }
+
+
+@router.get("/profile-facts")
+def list_profile_facts(session: Session = Depends(get_session)) -> list[dict]:
+    rows = session.scalars(
+        select(ProfileFact).order_by(ProfileFact.label, ProfileFact.key)
+    ).all()
+    return [_profile_dict(row) for row in rows]
+
+
+@router.put("/profile-facts/{key}")
+def save_profile_fact(
+    key: str,
+    body: SaveProfileFact,
+    session: Session = Depends(get_session),
+) -> dict:
+    """Upsert by key so the caller never has to know whether the field exists yet."""
+    statement = (
+        insert(ProfileFact)
+        .values(key=key, label=body.label, value=body.value)
+        .on_conflict_do_update(
+            index_elements=[ProfileFact.key],
+            set_={
+                "label": body.label,
+                "value": body.value,
+                "updated_at": func.now(),
+            },
+        )
+        .returning(ProfileFact)
+    )
+    fact = session.scalars(statement).one()
+    payload = _profile_dict(fact)
+    session.commit()
+    return payload
+
+
+@router.delete("/profile-facts/{key}", status_code=204)
+def delete_profile_fact(
+    key: str,
+    session: Session = Depends(get_session),
+) -> None:
+    fact = session.scalars(
+        select(ProfileFact).where(ProfileFact.key == key)
+    ).first()
+    if fact is None:
+        raise HTTPException(status_code=404, detail="profile fact not found")
+    session.delete(fact)
     session.commit()

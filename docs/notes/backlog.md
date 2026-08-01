@@ -20,10 +20,6 @@ Fix: check the repo endpoint first and raise if the repo itself is unreachable, 
 
 `api/app/tailor/template.tex` is a vendored copy of Basil's resume and holds his real phone number and email. The repo is private, so this is fine today. Parameterize the header before the repo is ever made public or handed to anyone outside the project.
 
-## Board columns overflow with no visible affordance (cosmetic, forced by a wider board)
-
-Seven 17rem columns need about 1900px, so at 1440px the Submitted and Replied columns sit outside the scroll container with nothing but the `01`..`07` column numbering to suggest they exist. The page itself does not scroll horizontally and macOS hides overlay scrollbars until use. Revisit if Basil finds himself missing the right-hand columns; a gradient mask or a count summary would both work.
-
 ## Mount-time fetch trips react-hooks/set-state-in-effect (lint suppression)
 
 `pipeline-board.tsx` and `job-review.tsx` each carry one `eslint-disable-next-line react-hooks/set-state-in-effect` on their initial `void load()`. Every setState inside `load` runs after an await, but the rule cannot see through the async boundary. Both are polling clients, so they cannot move to a server component. Remove the suppressions if React or Next ships a data-loading primitive that fits a polling client.
@@ -31,3 +27,13 @@ Seven 17rem columns need about 1900px, so at 1440px the Submitted and Replied co
 ## Host and container both npm install into web/node_modules (developer hazard)
 
 The `web` service bind-mounts `./web` and runs `npm install` on every start, so a host-side `npm install` racing a container restart can leave the tree half-installed, and deleting `web/.next` under a running dev server corrupts the Turbopack cache. Both cost real time on Day 4. Fix by giving the container an anonymous volume for `node_modules`, or by not running `next dev` in Compose at all once the app is deployed elsewhere.
+
+## Claim-level validation for fact memories (forced before fact prompt injection)
+
+Fact memories remain stored and visible, but safe generative retrieval currently injects only `voice_rule` and `preference` memories. Prompt wording and citation resolution cannot prove every free-text resume or draft claim, so injecting a fact memory could license an uncited claim even though the memory itself cannot become a citation.
+
+Fix: build claim-level validation that checks fact-memory content and every resulting claim against retrieved verified library entries before allowing fact memories into tailor or draft prompts. Keep fact memories out of artifact attribution until they are actually injected.
+
+## resume_variants and skip-tailor runs (forced by the first speed-oriented run mode)
+
+Spec sections 2.3 and 4 require named reusable resumes that can be imported or saved from a tailored output, selected at run start, and attached to a job while the graph skips the tailor stage. Day 5 deliberately deferred this because the table alone is not useful without the import path, run-mode selector, and graph branch. Any day that wants to skip tailoring for speed or token savings forces this work into scope.

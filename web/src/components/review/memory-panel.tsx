@@ -24,8 +24,8 @@ export function MemoryPanel({
           What Tailor remembers
         </h2>
         <p className="text-muted-ink mt-3 text-sm leading-6">
-          These memories are visible and reversible. Day 5 will retrieve active
-          items into future drafts.
+          Active memories are retrieved into every future resume and answer.
+          Deactivate one and the next run stops seeing it.
         </p>
       </header>
       {memories.length === 0 ? (

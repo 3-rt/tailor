@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
 from app.db import get_session, get_session_factory
-from app.jobs import ACTIVE_RUN_STATUSES, move_job, queue_job
+from app.jobs import ACTIVE_RUN_STATUSES, move_job, queue_job, save_job
 from app.models import Event, Job
 from app.pipeline.events import record_event
 from app.pipeline.rerun import INVALIDATED_STAGES, invalidate_from
@@ -51,10 +51,6 @@ class MoveJob(BaseModel):
 
 class RerunJob(BaseModel):
     stage: Literal["ingest", "research", "tailor", "draft"]
-
-
-def _classify(source: str) -> str:
-    return "url" if source.startswith(("http://", "https://")) else "text"
 
 
 def _job_dict(job: Job, include_state: bool = False) -> dict:
@@ -97,14 +93,7 @@ def _event_dict(event: Event) -> dict:
 
 @router.post("", status_code=201)
 def create_job(body: CreateJob, session: Session = Depends(get_session)) -> dict:
-    existing = session.scalars(
-        select(Job).where(Job.source_value == body.source).order_by(Job.created_at)
-    ).first()
-
-    job = Job(status="saved", source_kind=_classify(body.source), source_value=body.source)
-    session.add(job)
-    session.commit()
-
+    job, existing = save_job(session, body.source)
     return {**_job_dict(job), "duplicate_of": str(existing.id) if existing else None}
 
 

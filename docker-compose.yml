@@ -21,6 +21,7 @@ services:
       DATABASE_URL: postgresql+psycopg://tailor:tailor@postgres:5432/tailor
       REDIS_URL: redis://redis:6379/0
       ARTIFACTS_DIR: /srv/artifacts
+      MCP_TOKEN: ${MCP_TOKEN:-}
     env_file: [{ path: .env, required: false }]
     ports: ["8000:8000"]
     volumes: ["./data/artifacts:/srv/artifacts"]
@@ -33,7 +34,14 @@ services:
       DATABASE_URL: postgresql+psycopg://tailor:tailor@postgres:5432/tailor
       REDIS_URL: redis://redis:6379/0
       ARTIFACTS_DIR: /srv/artifacts
-    env_file: [{ path: .env, required: false }]
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5}
+      VOYAGE_API_KEY: ${VOYAGE_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-voyage-4}
+      EMBED_DIM: ${EMBED_DIM:-1024}
+      FAKE_EMBEDDINGS: ${FAKE_EMBEDDINGS:-0}
+      GITHUB_LIBRARY_REPO: ${GITHUB_LIBRARY_REPO:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     volumes: ["./data/artifacts:/srv/artifacts"]
     depends_on:
       postgres: { condition: service_healthy }

@@ -5936,13 +5936,13 @@ git status --short
 
 If `docs/notes/backlog.md` did not change, omit it from `git add`. Expected: `git status --short` is empty.
 
-- [ ] **Step 10: Run the once-daily no-mistakes gate**
+- [x] **Step 10: Run the once-daily no-mistakes gate**
 
 Invoke the `no-mistakes` skill once for `day4-dashboard-review`. It must perform review, tests, lint, documentation checks, gated push, PR creation, and CI. Do not hand-roll `git push no-mistakes`, do not run the gate a second time, and never push directly to origin.
 
 If the gate reports a real issue, fix it on the Day 4 branch, rerun the narrow check plus the full relevant suite, commit with a `no-mistakes(...)` prefix, and continue the same gate workflow. If a finding is genuinely wrong or out of scope, record the exact finding and reasoning in `docs/notes/day4-blockers.md` for Basil rather than bypassing it.
 
-- [ ] **Step 11: Record the PR and stop**
+- [x] **Step 11: Record the PR and stop**
 
 Put the actual Day 4 PR number and URL, plus one sentence summarizing no-mistakes findings and their resolution, at the top of `docs/notes/day5-startup.md`. Commit that documentation update using the direct docs-only exception if the gate has already completed:
 

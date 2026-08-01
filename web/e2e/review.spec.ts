@@ -32,6 +32,15 @@ test("reviews the brief, resume plan, and evidence in one dossier", async ({
   );
 });
 
+test("shows curated standard form answers apart from generated drafts", async ({
+  page,
+}) => {
+  const answers = page.getByRole("region", { name: "Standard form answers" });
+  await expect(answers).toContainText("Never generated");
+  await expect(answers).toContainText("Work authorization");
+  await expect(answers).toContainText("US citizen");
+});
+
 test("edits the structured research brief without hiding its sources", async ({
   page,
 }) => {
@@ -92,6 +101,80 @@ test("shows citations and unsupported claims beside the generated answer", async
   const editor = page.getByRole("region", { name: "Answer: Why us?" });
   await expect(editor).toContainText("master.md#projects-lattice");
   await expect(editor).toContainText("Verified claim");
+});
+
+test("shows which learned rules produced an answer", async ({ page }) => {
+  await expect(
+    page.getByLabel("Memories applied to this draft").first(),
+  ).toContainText("Written under 1 learned rule");
+});
+
+test("labels learned rules applied to the resume", async ({ page }) => {
+  await expect(page.getByLabel("Memories applied to this resume")).toContainText(
+    "Written under 1 learned rule",
+  );
+});
+
+test("keeps a visible accessible error when profile facts fail", async ({
+  page,
+}) => {
+  await page.unroute("**/api/**");
+  await mockApi(page, { profileFactsError: "Profile facts unavailable" });
+  await page.reload();
+
+  const facts = page.getByRole("region", { name: "Standard form answers" });
+  await expect(facts.getByRole("alert")).toContainText("Profile facts unavailable");
+});
+
+test("aborts the profile facts request when the panel unmounts", async ({
+  page,
+}) => {
+  let requestStarted = false;
+  let requestAborted = false;
+  await page.exposeFunction("recordProfileFactsStart", () => {
+    requestStarted = true;
+  });
+  await page.exposeFunction("recordProfileFactsAbort", () => {
+    requestAborted = true;
+  });
+  await page.addInitScript(() => {
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : input.toString();
+      if (!url.includes("/api/profile-facts")) {
+        return originalFetch(input, init);
+      }
+      void (
+        window as typeof window & {
+          recordProfileFactsStart: () => Promise<void>;
+        }
+      ).recordProfileFactsStart();
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => {
+            void (
+              window as typeof window & {
+                recordProfileFactsAbort: () => Promise<void>;
+              }
+            ).recordProfileFactsAbort();
+            reject(new DOMException("Aborted", "AbortError"));
+          },
+          { once: true },
+        );
+      });
+    };
+  });
+
+  await page.reload();
+  await expect.poll(() => requestStarted).toBe(true);
+  await page.goto("/");
+  await expect.poll(() => requestAborted).toBe(true);
 });
 
 test("deactivates a learned memory without deleting the accepted edit", async ({
