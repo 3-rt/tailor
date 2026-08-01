@@ -27,7 +27,9 @@ def save_job(session: Session, source: str) -> tuple[Job, Job | None]:
     the MCP tool cannot drift apart on what saving a job means.
     """
     existing = session.scalars(
-        select(Job).where(Job.source_value == source).order_by(Job.created_at)
+        select(Job)
+        .where(Job.source_value == source)
+        .order_by(Job.created_at, Job.id)
     ).first()
     job = Job(
         status="saved",

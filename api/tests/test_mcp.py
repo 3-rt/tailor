@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.library.embedder import FakeEmbedder
 from app.mcp.server import build_mcp_server
-from app.models import Draft, Job, Memory
+from app.models import Draft, Edit, Job, Memory
 from tests.conftest import FakeRedis
 
 
@@ -128,6 +128,71 @@ async def test_get_drafts_returns_the_current_answer_and_its_citations(
     assert body["role"] == "Engineer"
     answer = body["answers"][0]
     assert answer["answer"] == "Because I build agents."
+    assert answer["citations"] == ["build agents [master.md#agents]"]
+    assert answer["unsupported_claims"] == ["invented thing"]
+
+
+@pytest.mark.anyio
+async def test_get_drafts_returns_the_newest_drafts_accepted_edit_text(
+    mcp_server, session
+):
+    job = Job(
+        status="in_review",
+        source_kind="text",
+        source_value="jd",
+        company="Acme",
+        role="Engineer",
+    )
+    session.add(job)
+    session.flush()
+    session.add_all(
+        [
+            Draft(
+                job_id=job.id,
+                question="Why us?",
+                answer="First generated answer.",
+                version=1,
+            ),
+            Draft(
+                job_id=job.id,
+                question="Why us?",
+                answer="Newest generated answer.",
+                version=2,
+                citations=[
+                    {
+                        "claim": "build agents",
+                        "entry_id": "x",
+                        "source_ref": "master.md#agents",
+                    }
+                ],
+                unsupported_claims=["invented thing"],
+            ),
+        ]
+    )
+    session.flush()
+    newest = session.scalars(
+        select(Draft)
+        .where(Draft.job_id == job.id, Draft.version == 2)
+    ).one()
+    session.add(
+        Edit(
+            draft_id=newest.id,
+            before_text="Newest generated answer.",
+            after_text="Accepted current answer.",
+            edit_distance=18,
+        )
+    )
+    session.commit()
+
+    async with Client(mcp_server) as client:
+        body = _structured(
+            await client.call_tool("get_drafts", {"job_id": str(job.id)})
+        )
+
+    assert len(body["answers"]) == 1
+    answer = body["answers"][0]
+    assert answer["answer"] == "Accepted current answer."
+    assert answer["version"] == 2
     assert answer["citations"] == ["build agents [master.md#agents]"]
     assert answer["unsupported_claims"] == ["invented thing"]
 

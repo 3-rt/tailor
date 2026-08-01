@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.jobs import BOARD_STATUSES, queue_job, save_job
 from app.library.embedder import Embedder
 from app.models import Job, Memory
-from app.review import latest_drafts
+from app.review import latest_drafts, latest_edit
 
 MemoryType = Literal["voice_rule", "fact", "preference"]
 
@@ -146,15 +146,13 @@ def register_tools(
         """
         with sessions() as session:
             job = _job_or_raise(session, job_id)
-            return JobDrafts(
-                job_id=str(job.id),
-                company=job.company,
-                role=job.role,
-                status=job.status,
-                answers=[
+            answers: list[DraftAnswer] = []
+            for draft in latest_drafts(session, job):
+                edit = latest_edit(session, draft.id)
+                answers.append(
                     DraftAnswer(
                         question=draft.question,
-                        answer=draft.answer,
+                        answer=edit.after_text if edit is not None else draft.answer,
                         version=draft.version,
                         word_limit=draft.word_limit,
                         char_limit=draft.char_limit,
@@ -165,8 +163,13 @@ def register_tools(
                         ],
                         unsupported_claims=list(draft.unsupported_claims),
                     )
-                    for draft in latest_drafts(session, job)
-                ],
+                )
+            return JobDrafts(
+                job_id=str(job.id),
+                company=job.company,
+                role=job.role,
+                status=job.status,
+                answers=answers,
             )
 
     @server.tool()
