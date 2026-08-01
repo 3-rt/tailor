@@ -132,7 +132,10 @@ export function AnswerEditor({
               </p>
             ))}
           </aside>
-          <AppliedMemories memories={draft.applied_memories} />
+          <AppliedMemories
+            memories={draft.applied_memories}
+            artifactKind="draft"
+          />
         </div>
 
         <div className="grid content-start gap-4">

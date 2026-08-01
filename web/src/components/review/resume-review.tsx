@@ -55,7 +55,10 @@ export function ResumeReview({
       <p className="border-ink/20 max-w-4xl border-l pl-4 text-sm leading-7">
         {resume.plan.rationale}
       </p>
-      <AppliedMemories memories={resume.applied_memories} />
+      <AppliedMemories
+        memories={resume.applied_memories}
+        artifactKind="resume"
+      />
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,0.55fr)]">
         <div className="grid content-start gap-8">

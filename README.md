@@ -20,7 +20,7 @@ The server exposes five tools:
 
 - `ingest_job` saves pasted text or a posting URL and can optionally queue the pipeline.
 - `get_pipeline` returns every board card and counts by application status.
-- `get_drafts` returns the newest accepted or generated answer for each question on one job.
+- `get_drafts` keeps `answer` as the newest accepted-or-generated text, exposes generated and accepted text separately, identifies the current source, and makes clear that citations and unsupported claims describe the generated answer. Its current `over_limit` value is recalculated from the returned text.
 - `add_memory` stores one reusable `voice_rule`, `fact`, or `preference` memory.
 - `get_profile_facts` returns curated standard-form values and never guesses missing values.
 
@@ -28,7 +28,7 @@ The server exposes five tools:
 
 ## How the memory loop works
 
-Saving an accepted answer records the edit and asynchronously extracts at most one typed memory. Future tailor and draft runs retrieve only active memories whose scope applies to the current company and role, inject them into a separately labelled instruction block, and store the applied memory ids on the new immutable artifact version so the review dossier can show which rules shaped it. Deactivation keeps the ledger and historical attribution but excludes the memory from future runs. Memories govern how to write and can never become citations or evidence; factual claims still require entries from the verified experience library.
+Saving an accepted answer records the edit and asynchronously extracts at most one typed memory. Future tailor and draft runs retrieve only active `voice_rule` and `preference` memories whose scope applies to the current company and role, inject them into a separately labelled instruction block, and store only the injected memory ids on the new immutable artifact version so the review dossier can show which rules shaped it. Fact memories remain stored and visible in the ledger, but are not injected into generative prompts until claim-level validation can prove their free text against verified library entries. Deactivation keeps the ledger and historical attribution but excludes the memory from future runs. Memories govern how to write and can never become citations or evidence; factual claims still require entries from the verified experience library.
 
 Library management runs inside the worker:
 

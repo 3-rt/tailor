@@ -1,11 +1,17 @@
 import { Sparkles } from "lucide-react";
 import type { Memory } from "@/lib/types";
 
-export function AppliedMemories({ memories }: { memories: Memory[] }) {
+export function AppliedMemories({
+  memories,
+  artifactKind,
+}: {
+  memories: Memory[];
+  artifactKind: "draft" | "resume";
+}) {
   if (memories.length === 0) return null;
   return (
     <aside
-      aria-label="Memories applied to this draft"
+      aria-label={`Memories applied to this ${artifactKind}`}
       className="border-rust/40 bg-rust/5 grid gap-2 border-l-2 py-2 pl-4"
     >
       <p className="eyebrow flex items-center gap-2">

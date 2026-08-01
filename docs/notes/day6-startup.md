@@ -1,12 +1,12 @@
 # Day 6 startup and handoff
 
-**Day 5 delivery:** The implementation is complete on `day5-memory-retrieval-and-mcp` through `795afc5`; this note and the documentation commit were prepared before the controller's single daily no-mistakes push and draft PR, so no merge or PR number is claimed here. Day 5 added scope-filtered memory retrieval to the tailor and draft stages, immutable applied-memory attribution in the review dossier, the streamable HTTP MCP server and its five tools, the profile-facts store and review panel, and the remaining board overflow affordance. The Day 4 PR remains the latest confirmed merge: [#4](https://github.com/3-rt/tailor/pull/4), merged into `main` as `91a6fde` on 2026-07-31.
+**Day 5 delivery:** The implementation and final-review fix wave are complete on `day5-memory-retrieval-and-mcp`; this note was prepared before the controller's single daily no-mistakes push and draft PR, so no merge or PR number is claimed here. Day 5 added scope-filtered memory retrieval to the tailor and draft stages, immutable applied-memory attribution in the review dossier, the streamable HTTP MCP server and its five tools, the profile-facts store and review panel, and the remaining board overflow affordance. The Day 4 PR remains the latest confirmed merge: [#4](https://github.com/3-rt/tailor/pull/4), merged into `main` as `91a6fde` on 2026-07-31.
 
 ## Where things stand
 
-The Day 5 preference loop is closed. Active memories are retrieved by an allowlist of applicable global, company, and role scopes, injected only as writing instructions, and recorded on each new immutable resume or draft row in retrieval order. The verified-only grounding boundary is unchanged: a memory has no library entry id, cannot become a citation, and cannot license an unsupported factual claim. Deactivation is soft, so it removes a rule from future retrieval while preserving the review ledger and historical artifact attribution.
+The Day 5 preference loop is closed. Active `voice_rule` and `preference` memories are retrieved by an allowlist of applicable global, company, and role scopes, injected only as writing instructions, and recorded on each new immutable resume or draft row in retrieval order. Fact memories remain stored and visible but are excluded from generative retrieval and artifact attribution until claim-level validation exists. The verified-only grounding boundary is unchanged: a memory has no library entry id, cannot become a citation, and cannot license an unsupported factual claim. Deactivation is soft, so it removes a rule from future retrieval while preserving the review ledger and historical artifact attribution.
 
-Tailor now exposes streamable HTTP MCP at `http://localhost:8000/mcp` with `ingest_job`, `get_pipeline`, `get_drafts`, `add_memory`, and `get_profile_facts`. The tools call the same internals as the REST application, accepted edits win over generated text in `get_drafts`, and the profile-facts tool returns only explicitly curated values. The profile-facts table is currently empty, so no standard-form answer should be inferred yet.
+Tailor now exposes streamable HTTP MCP at `http://localhost:8000/mcp` with `ingest_job`, `get_pipeline`, `get_drafts`, `add_memory`, and `get_profile_facts`. The tools call the same internals as the REST application. In `get_drafts`, backward-compatible `answer` is the current accepted-or-generated text, generated and accepted text are separate fields, `answer_source` identifies the current source, `grounding_applies_to` states that citations and unsupported claims describe `generated_answer`, and `over_limit` is recalculated from the current text. Accepted edits are not implied to be grounded because they have not been revalidated. The profile-facts tool returns only explicitly curated values. The profile-facts table is currently empty, so no standard-form answer should be inferred yet.
 
 The live Cortex Labs job `f4e453ba-8e2c-4495-965b-3a48af982a2c` is at board status `drafted`, `run_status` `completed`, and no current stage after the verification reruns. The library still contains 31 verified and 88 unverified entries. Migrations are applied through `0009`.
 
@@ -31,14 +31,14 @@ The MCP SDK's default `127.0.0.1` HTTP host automatically enables DNS-rebinding 
 
 ### Test and verification counts
 
-- `cd api && uv run pytest -q`: 328 passed in 11.03 seconds, with no warnings emitted by the final command.
+- `cd api && uv run pytest -q`: 332 passed in 13.17 seconds, with no warnings emitted by the final command.
 - `cd api && uv run ruff check`: `All checks passed!`.
 - `cd web && npx tsc --noEmit`: clean with no diagnostics.
 - `cd web && npx eslint .`: clean with no diagnostics.
 - `cd web && npm run build`: Next.js 16.2.12 production build completed successfully, including five generated routes/pages.
-- `cd web && npm run test:e2e`: 15 passed in 7.7 seconds against a server launched from this worktree after port 3000 was vacated.
+- `cd web && npx playwright test --config=playwright.worktree.config.ts`: 18 passed in 9.3 seconds against a dedicated server launched from this worktree on port 3127; the temporary config was removed after the run.
 
-The only warning in the final web suite was Node reporting repeatedly that `NO_COLOR` was ignored because `FORCE_COLOR` was set, with its standard suggestion to use `node --trace-warnings`. The Compose web service's separate automatic `npm install` reported four high-severity audit findings and an available npm 12 major update; no automatic audit fix was run because it may make breaking dependency changes. An earlier Playwright attempt reused a bind-mounted Turbopack cache written inside the container with absolute root `/srv/web`; that server panicked before rendering pages. Clearing only the ignored generated `.next/dev` cache at the host/container boundary produced two consecutive 15-of-15 passes, and the Compose web service was restarted with a clean generated cache.
+The only warning in the final web suite was Node reporting repeatedly that `NO_COLOR` was ignored because `FORCE_COLOR` was set, with its standard suggestion to use `node --trace-warnings`. The Compose web service's separate automatic `npm install` reported four high-severity audit findings and an available npm 12 major update; no automatic audit fix was run because it may make breaking dependency changes. A pre-pass encountered the documented Turbopack `.next/dev` cache panic; moving only that ignored generated cache out of the worktree produced the clean 18-of-18 final run. The earlier host/container absolute-root cache hazard remains recorded in the backlog.
 
 ## What is configured
 
@@ -58,7 +58,7 @@ Claude Code has a project-local `tailor` entry pointing to `http://localhost:800
 
 ## What stays out of scope
 
-Do not pull `resume_variants` into Day 6 unless Day 6 explicitly needs a run mode that skips tailoring for speed; the import path, selector, persistence, and graph branch are recorded in `docs/notes/backlog.md`. AWS or Railway deployment, Gmail, scheduling, automatic application submission, and the demo remain Day 7. Do not action unrelated backlog findings during the eval day.
+Do not pull `resume_variants` into Day 6 unless Day 6 explicitly needs a run mode that skips tailoring for speed; the import path, selector, persistence, and graph branch are recorded in `docs/notes/backlog.md`. Do not inject fact memories until the claim-level validation backlog item is implemented. AWS or Railway deployment, Gmail, scheduling, automatic application submission, and the demo remain Day 7. Do not action unrelated backlog findings during the eval day.
 
 ## Basil's action items
 

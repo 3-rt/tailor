@@ -111,7 +111,7 @@ export const REVIEW: ReviewPayload = {
         verified: true,
       },
     },
-    applied_memories: [],
+    applied_memories: [MEMORIES[0]],
   },
   drafts: [
     {
@@ -165,7 +165,10 @@ function json(route: Route, body: unknown, status = 200) {
   });
 }
 
-export async function mockApi(page: Page) {
+export async function mockApi(
+  page: Page,
+  options: { profileFactsError?: string } = {},
+) {
   // Each test gets its own copy, so a mutation in one spec cannot leak into the next.
   let jobs = structuredClone(JOBS);
   let review = structuredClone(REVIEW);
@@ -258,6 +261,9 @@ export async function mockApi(page: Page) {
       return json(route, memories);
     }
     if (path === "/profile-facts" && request.method() === "GET") {
+      if (options.profileFactsError) {
+        return json(route, { detail: options.profileFactsError }, 503);
+      }
       return json(route, PROFILE_FACTS);
     }
     if (path.startsWith("/memories/") && request.method() === "DELETE") {
