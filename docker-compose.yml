@@ -40,6 +40,8 @@ services:
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-voyage-4}
       EMBED_DIM: ${EMBED_DIM:-1024}
       FAKE_EMBEDDINGS: ${FAKE_EMBEDDINGS:-0}
+      GITHUB_LIBRARY_REPO: ${GITHUB_LIBRARY_REPO:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     volumes: ["./data/artifacts:/srv/artifacts"]
     depends_on:
       postgres: { condition: service_healthy }

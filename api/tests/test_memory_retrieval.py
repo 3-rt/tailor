@@ -64,6 +64,25 @@ def test_retrieval_excludes_deactivated_memories(session):
     )
 
 
+def test_retrieval_excludes_fact_memories_from_generation(session):
+    _memory(session, "Lead with the takeaway.", type="voice_rule")
+    _memory(session, "Prefer infrastructure examples.", type="preference")
+    _memory(session, "Basil led the unverified Atlas launch.", type="fact")
+
+    found = retrieve_memories(
+        session,
+        FakeEmbedder(),
+        "infrastructure launch takeaway",
+        company=None,
+        role=None,
+    )
+
+    assert {(memory.type, memory.content) for memory in found} == {
+        ("voice_rule", "Lead with the takeaway."),
+        ("preference", "Prefer infrastructure examples."),
+    }
+
+
 def test_retrieval_ranks_by_similarity_and_honours_k(session):
     _memory(session, "kubernetes helm cluster operator")
     _memory(session, "takeaway first sentence lesson")

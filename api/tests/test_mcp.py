@@ -29,10 +29,16 @@ def _structured(result):
 
 
 @pytest.mark.anyio
-async def test_the_four_spec_tools_are_exposed(mcp_server):
+async def test_all_five_tools_are_exposed(mcp_server):
     async with Client(mcp_server) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
-    assert {"ingest_job", "get_pipeline", "get_drafts", "add_memory"} <= names
+    assert names == {
+        "ingest_job",
+        "get_pipeline",
+        "get_drafts",
+        "add_memory",
+        "get_profile_facts",
+    }
 
 
 @pytest.mark.anyio
@@ -130,12 +136,16 @@ async def test_get_drafts_returns_the_current_answer_and_its_citations(
     assert body["role"] == "Engineer"
     answer = body["answers"][0]
     assert answer["answer"] == "Because I build agents."
+    assert answer["answer_source"] == "generated"
+    assert answer["generated_answer"] == "Because I build agents."
+    assert answer["accepted_answer"] is None
+    assert answer["grounding_applies_to"] == "generated_answer"
     assert answer["citations"] == ["build agents [master.md#agents]"]
     assert answer["unsupported_claims"] == ["invented thing"]
 
 
 @pytest.mark.anyio
-async def test_get_drafts_returns_the_newest_drafts_accepted_edit_text(
+async def test_get_drafts_separates_newest_accepted_edit_from_generated_grounding(
     mcp_server, session
 ):
     job = Job(
@@ -160,6 +170,7 @@ async def test_get_drafts_returns_the_newest_drafts_accepted_edit_text(
                 question="Why us?",
                 answer="Newest generated answer.",
                 version=2,
+                word_limit=4,
                 citations=[
                     {
                         "claim": "build agents",
@@ -180,7 +191,7 @@ async def test_get_drafts_returns_the_newest_drafts_accepted_edit_text(
         Edit(
             draft_id=newest.id,
             before_text="Newest generated answer.",
-            after_text="Accepted current answer.",
+            after_text="I led a fictional moon launch.",
             edit_distance=18,
         )
     )
@@ -193,7 +204,12 @@ async def test_get_drafts_returns_the_newest_drafts_accepted_edit_text(
 
     assert len(body["answers"]) == 1
     answer = body["answers"][0]
-    assert answer["answer"] == "Accepted current answer."
+    assert answer["answer"] == "I led a fictional moon launch."
+    assert answer["answer_source"] == "accepted_edit"
+    assert answer["generated_answer"] == "Newest generated answer."
+    assert answer["accepted_answer"] == "I led a fictional moon launch."
+    assert answer["grounding_applies_to"] == "generated_answer"
+    assert answer["over_limit"] is True
     assert answer["version"] == 2
     assert answer["citations"] == ["build agents [master.md#agents]"]
     assert answer["unsupported_claims"] == ["invented thing"]

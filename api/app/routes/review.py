@@ -3,7 +3,8 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db import get_session
@@ -286,17 +287,23 @@ def save_profile_fact(
     session: Session = Depends(get_session),
 ) -> dict:
     """Upsert by key so the caller never has to know whether the field exists yet."""
-    fact = session.scalars(
-        select(ProfileFact).where(ProfileFact.key == key)
-    ).first()
-    if fact is None:
-        fact = ProfileFact(key=key, label=body.label, value=body.value)
-        session.add(fact)
-    else:
-        fact.label = body.label
-        fact.value = body.value
+    statement = (
+        insert(ProfileFact)
+        .values(key=key, label=body.label, value=body.value)
+        .on_conflict_do_update(
+            index_elements=[ProfileFact.key],
+            set_={
+                "label": body.label,
+                "value": body.value,
+                "updated_at": func.now(),
+            },
+        )
+        .returning(ProfileFact)
+    )
+    fact = session.scalars(statement).one()
+    payload = _profile_dict(fact)
     session.commit()
-    return _profile_dict(fact)
+    return payload
 
 
 @router.delete("/profile-facts/{key}", status_code=204)

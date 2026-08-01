@@ -25,6 +25,8 @@ VOYAGE_API_KEY=voyage-sentinel
 EMBEDDING_MODEL=voyage-test
 EMBED_DIM=123
 FAKE_EMBEDDINGS=1
+GITHUB_LIBRARY_REPO=github-repo-sentinel
+GITHUB_TOKEN=github-token-sentinel
 """)
 
     result = subprocess.run(
@@ -50,4 +52,6 @@ FAKE_EMBEDDINGS=1
         "EMBEDDING_MODEL": "voyage-test",
         "EMBED_DIM": "123",
         "FAKE_EMBEDDINGS": "1",
+        "GITHUB_LIBRARY_REPO": "github-repo-sentinel",
+        "GITHUB_TOKEN": "github-token-sentinel",
     }

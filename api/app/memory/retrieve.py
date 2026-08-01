@@ -10,16 +10,18 @@ from app.library.embedder import Embedder
 # question.
 DRAFT_K = 6
 TAILOR_K = 4
+GENERATIVE_MEMORY_TYPES = ("voice_rule", "preference")
 
-# Scope is filtered inside the query rather than after it, for the same reason the library search
-# filters `verified` inside its CTEs: filtering afterwards lets rows that can never apply consume the
-# k slots and silently shrink the pool the ranking actually sees.
+# Scope and safe generative types are filtered inside the query rather than afterwards, for the same
+# reason the library search filters `verified` inside its CTEs: inapplicable rows must not consume k
+# slots. Fact memories stay in the ledger, but cannot enter prompts until claims can be validated.
 SQL = """
 SELECT id, type, scope, content,
        1 - (embedding <=> CAST(:qvec AS vector)) AS similarity
 FROM memories
 WHERE active
   AND scope = ANY(CAST(:scopes AS text[]))
+  AND type = ANY(CAST(:types AS text[]))
 ORDER BY embedding <=> CAST(:qvec AS vector)
 LIMIT :k
 """
@@ -57,11 +59,12 @@ def retrieve_memories(
     role: str | None,
     k: int = DRAFT_K,
 ) -> list[RetrievedMemory]:
-    """Active memories that could apply to this job, nearest first.
+    """Active memories safe to inject for this job, nearest first.
 
     Deliberately has no similarity floor. The corpus is tiny and there is no labelled data to pick a
     threshold from, so a number here would be invented rather than measured. Day 6's retrieval eval
-    is where a cut-off earns its place.
+    is where a cut-off earns its place. Fact memories are stored and visible but excluded here until
+    claim-level validation can prove their free text against verified library entries.
     """
     qvec = embedder.embed([query])[0]
     rows = session.execute(
@@ -69,6 +72,7 @@ def retrieve_memories(
         {
             "qvec": str(qvec),
             "scopes": applicable_scopes(company, role),
+            "types": list(GENERATIVE_MEMORY_TYPES),
             "k": k,
         },
     ).all()

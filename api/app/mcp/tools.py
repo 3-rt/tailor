@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.answer_limits import answer_over_limit
 from app.jobs import BOARD_STATUSES, queue_job, save_job
 from app.library.embedder import Embedder
 from app.models import Job, Memory, ProfileFact
@@ -39,7 +40,12 @@ class Pipeline(BaseModel):
 
 class DraftAnswer(BaseModel):
     question: str
+    # Backward-compatible current text, accepted when present and generated otherwise.
     answer: str
+    answer_source: Literal["generated", "accepted_edit"]
+    generated_answer: str
+    accepted_answer: str | None = None
+    grounding_applies_to: Literal["generated_answer"] = "generated_answer"
     version: int
     word_limit: int | None = None
     char_limit: int | None = None
@@ -150,23 +156,38 @@ def register_tools(
     def get_drafts(job_id: str) -> JobDrafts:
         """Read the current answer to every application question for one job.
 
-        Returns the accepted text when Basil has edited an answer, otherwise the generated draft.
-        Each citation reads "claim [source_ref]"; unsupported_claims are claims no verified library
-        entry backs.
+        `answer` is the current accepted-or-generated text. Citations and unsupported claims always
+        describe `generated_answer`; accepted edits are exposed separately and have not been
+        revalidated. Each citation reads "claim [source_ref]".
         """
         with sessions() as session:
             job = _job_or_raise(session, job_id)
             answers: list[DraftAnswer] = []
             for draft in latest_drafts(session, job):
                 edit = latest_edit(session, draft.id)
+                accepted_answer = edit.after_text if edit is not None else None
+                current_answer = (
+                    accepted_answer
+                    if accepted_answer is not None
+                    else draft.answer
+                )
                 answers.append(
                     DraftAnswer(
                         question=draft.question,
-                        answer=edit.after_text if edit is not None else draft.answer,
+                        answer=current_answer,
+                        answer_source=(
+                            "accepted_edit" if edit is not None else "generated"
+                        ),
+                        generated_answer=draft.answer,
+                        accepted_answer=accepted_answer,
                         version=draft.version,
                         word_limit=draft.word_limit,
                         char_limit=draft.char_limit,
-                        over_limit=draft.over_limit,
+                        over_limit=answer_over_limit(
+                            current_answer,
+                            word_limit=draft.word_limit,
+                            char_limit=draft.char_limit,
+                        ),
                         citations=[
                             f"{citation.get('claim')} [{citation.get('source_ref')}]"
                             for citation in draft.citations
@@ -192,8 +213,8 @@ def register_tools(
 
         Use voice_rule for style, fact for a correction about Basil, preference for emphasis. Keep
         scope global unless the rule is genuinely specific, in which case use company:<name> or
-        role:<name>. The rule is retrieved into future resumes and answers as an instruction; it can
-        never become a citation.
+        role:<name>. Voice rules and preferences are retrieved into future resumes and answers. Fact
+        memories remain visible but are not injected until claim-level validation is available.
         """
         cleaned = text.strip()
         if not cleaned:

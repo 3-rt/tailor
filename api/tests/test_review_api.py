@@ -561,7 +561,7 @@ def test_memory_list_and_deactivate_are_human_controllable(
     session,
 ):
     memory = Memory(
-        type="voice_rule",
+        type="fact",
         scope="global",
         content="Prefer direct openings.",
         embedding=[0.0] * settings.embed_dim,

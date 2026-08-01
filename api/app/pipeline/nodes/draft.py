@@ -1,5 +1,6 @@
 import uuid
 
+from app.answer_limits import LimitUnit, measure_answer
 from app.library.search import (
     SearchResult,
     format_search_results,
@@ -68,8 +69,8 @@ Apply the ones that fit this question. A memory is never a source: it can never 
 """
 
 
-def _limits(question: Question) -> list[tuple[int, str]]:
-    limits: list[tuple[int, str]] = []
+def _limits(question: Question) -> list[tuple[int, LimitUnit]]:
+    limits: list[tuple[int, LimitUnit]] = []
     if question.word_limit is not None:
         limits.append((question.word_limit, "words"))
     if question.char_limit is not None:
@@ -77,24 +78,20 @@ def _limits(question: Question) -> list[tuple[int, str]]:
     return limits
 
 
-def _measure(answer: str, unit: str) -> int:
-    return len(answer.split()) if unit == "words" else len(answer)
-
-
 def _overages(
     answer: str,
-    limits: list[tuple[int, str]],
-) -> list[tuple[int, int, str]]:
+    limits: list[tuple[int, LimitUnit]],
+) -> list[tuple[int, int, LimitUnit]]:
     return [
         (actual, cap, unit)
         for cap, unit in limits
-        if (actual := _measure(answer, unit)) > cap
+        if (actual := measure_answer(answer, unit)) > cap
     ]
 
 
 def _fit_score(
     answer: str,
-    limits: list[tuple[int, str]],
+    limits: list[tuple[int, LimitUnit]],
 ) -> tuple[int, float, float]:
     overages = _overages(answer, limits)
     normalized_overage = sum(
@@ -102,13 +99,13 @@ def _fit_score(
         for actual, cap, _ in overages
     )
     normalized_length = sum(
-        _measure(answer, unit) / max(abs(cap), 1)
+        measure_answer(answer, unit) / max(abs(cap), 1)
         for cap, unit in limits
     )
     return len(overages), normalized_overage, normalized_length
 
 
-def _limits_text(limits: list[tuple[int, str]]) -> str:
+def _limits_text(limits: list[tuple[int, LimitUnit]]) -> str:
     return ", ".join(f"{cap} {unit}" for cap, unit in limits)
 
 

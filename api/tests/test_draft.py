@@ -529,6 +529,44 @@ def test_draft_prompt_carries_memories_as_instructions_not_evidence(
     assert "never be cited" in prompt
 
 
+def test_draft_prompt_and_attribution_exclude_fact_memories(
+    session,
+    tmp_path,
+    answers,
+):
+    ids = _seed(session)
+    voice_rule = _memory(session, "Lead with the takeaway.")
+    _memory(
+        session,
+        "Basil led the unverified Atlas launch.",
+        type="fact",
+    )
+    job = _job(session)
+    answers["queue"] = [
+        DraftedAnswer(
+            answer="I built Lattice.",
+            citations=[
+                Citation(
+                    claim="built Lattice",
+                    entry_id=ids["master.md#projects-lattice"],
+                )
+            ],
+        )
+    ]
+
+    draft_node(
+        _state(job, [Question(text="Why us?")]),
+        _deps(session, tmp_path),
+    )
+
+    prompt = answers["prompts"][0]
+    assert "Lead with the takeaway." in prompt
+    assert "unverified Atlas launch" not in prompt
+    assert session.scalars(select(Draft)).one().applied_memory_ids == [
+        str(voice_rule.id)
+    ]
+
+
 def test_a_fact_memory_can_never_become_a_citation(
     session,
     tmp_path,

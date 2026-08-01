@@ -1,3 +1,15 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from fastapi.testclient import TestClient
+from sqlalchemy import event, select
+from sqlalchemy.orm import sessionmaker
+
+from app.db import get_session
+from app.main import create_app
+from app.models import ProfileFact
+
+
 def test_profile_facts_round_trip_and_upsert(client):
     assert client.get("/profile-facts").json() == []
 
@@ -71,3 +83,59 @@ def test_profile_fact_update_refreshes_updated_at_and_returns_an_empty_204_body(
     deleted = client.delete("/profile-facts/portfolio")
     assert deleted.status_code == 204
     assert deleted.content == b""
+
+
+def test_concurrent_profile_fact_first_writes_are_atomic(test_engine, session):
+    sessions = sessionmaker(bind=test_engine)
+    first_reads = Barrier(2)
+
+    def rendezvous_after_first_read(
+        _conn,
+        _cursor,
+        statement,
+        _parameters,
+        _context,
+        _executemany,
+    ):
+        normalized = statement.lstrip().upper()
+        if normalized.startswith("SELECT") and "PROFILE_FACTS" in normalized:
+            first_reads.wait(timeout=5)
+
+    event.listen(test_engine, "after_cursor_execute", rendezvous_after_first_read)
+    test_app = create_app()
+
+    def independent_session():
+        with sessions() as request_session:
+            yield request_session
+
+    test_app.dependency_overrides[get_session] = independent_session
+    try:
+        with TestClient(
+            test_app,
+            base_url="http://localhost:8000",
+            raise_server_exceptions=False,
+        ) as concurrent_client:
+
+            def save(value: str):
+                return concurrent_client.put(
+                    "/profile-facts/portfolio",
+                    json={"label": "Portfolio", "value": value},
+                )
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                responses = list(
+                    pool.map(save, ["https://one.example", "https://two.example"])
+                )
+    finally:
+        test_app.dependency_overrides.clear()
+        event.remove(
+            test_engine,
+            "after_cursor_execute",
+            rendezvous_after_first_read,
+        )
+
+    assert [response.status_code for response in responses] == [200, 200]
+    session.expire_all()
+    rows = session.scalars(select(ProfileFact)).all()
+    assert len(rows) == 1
+    assert rows[0].value in {"https://one.example", "https://two.example"}

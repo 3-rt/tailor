@@ -937,6 +937,34 @@ def test_tailor_prompt_carries_memories_and_records_them(
     assert stored.applied_memory_ids == [str(memory.id)]
 
 
+def test_tailor_prompt_and_attribution_exclude_fact_memories(
+    session,
+    tmp_path,
+    patched,
+):
+    ids = _seed(session)
+    preference = _memory(
+        session,
+        "Put infrastructure work before frontend work.",
+        type="preference",
+    )
+    _memory(
+        session,
+        "Basil led the unverified Atlas launch.",
+        type="fact",
+    )
+    job = _job(session)
+    patched["set_plan"](_plan(ids))
+
+    tailor_node(_state(job), _deps(session, tmp_path))
+
+    assert "Put infrastructure work before frontend work." in patched["prompt"]
+    assert "unverified Atlas launch" not in patched["prompt"]
+    assert session.scalars(select(ResumeVersion)).one().applied_memory_ids == [
+        str(preference.id)
+    ]
+
+
 def test_a_memory_cannot_license_a_number_the_entry_lacks(
     session,
     tmp_path,
