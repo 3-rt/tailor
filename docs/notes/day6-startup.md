@@ -1,5 +1,13 @@
 # Day 6 startup and handoff
 
+## The Day 6 plan
+
+The plan is written: `docs/plans/2026-08-02-day6-evals-tracing-and-ci.md`, eleven tasks, awaiting Basil's approval. Once approved, execute it task by task with subagent-driven-development (a fresh subagent per task with a review between each) or executing-plans for batches with checkpoints. Do not write a second plan, and do not re-read the background docs to plan again; the plan carries every constraint it needs. Work on a branch named `day6-evals-tracing-and-ci`, which is the name its final task assumes for `git push no-mistakes`.
+
+Nine judgement calls need confirming before execution starts, and they are listed in the plan's "Decisions taken while writing this plan" section. The four worth deciding deliberately: the judge is `claude-sonnet-5` rather than the generation model, so it is not grading its own output; the eval isolates the draft stage rather than running the whole graph, so scores do not depend on live web search; the 31 verified library entries are committed to the repo as a snapshot so CI can reproduce recall numbers, which puts real resume content in git while the repo stays private; and the gate tolerance is measured from judge self-consistency rather than picked.
+
+Two things the plan deliberately cannot finish on its own. Judge-human agreement needs Basil's hand labels, and the plan forbids any agent from writing that file, so Day 6 ends reporting agreement as not yet measured unless Basil labels. The voice axis stays unscored until the voice corpus has at least 3 accepted answers; there is 1 today.
+
 **Day 5 delivery:** Day 5 is merged through [PR #5](https://github.com/3-rt/tailor/pull/5) as `36998b1` on 2026-08-01. It added scope-filtered memory retrieval to the tailor and draft stages, immutable applied-memory attribution in the review dossier, the streamable HTTP MCP server and its five tools, the profile-facts store and review panel, and the remaining board overflow affordance. The implementation and final-review fix wave completed on `day5-memory-retrieval-and-mcp`, and the no-mistakes gate reached `checks-passed` before merge.
 
 ## Where things stand
