@@ -3,6 +3,8 @@ from app.evals.gate import check
 
 def _report(**overrides):
     report = {
+        "model": "generator",
+        "judge_model": "judge",
         "case_count": 30,
         "failed_cases": 0,
         "voice_corpus_size": 5,
@@ -28,6 +30,11 @@ def _report(**overrides):
 
 def test_an_unchanged_report_passes():
     assert check(_report(), _report()) == []
+
+
+def test_a_different_judge_model_requires_a_new_baseline():
+    failures = check(_report(judge_model="more-lenient-judge"), _report())
+    assert any("judge_model" in failure for failure in failures)
 
 
 def test_an_axis_drop_beyond_tolerance_fails():

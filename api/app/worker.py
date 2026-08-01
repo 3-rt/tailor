@@ -46,6 +46,7 @@ def main() -> None:
             flush_tracing()
         except Exception:
             log.exception("run failed")
+            flush_tracing()
             time.sleep(1)
 
 

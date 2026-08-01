@@ -20,6 +20,17 @@ def check(
     """Return every way the report regressed from its committed baseline."""
     failures: list[str] = []
 
+    baseline_judge_model = baseline.get("judge_model")
+    report_judge_model = report.get("judge_model")
+    if (
+        baseline_judge_model is not None
+        and report_judge_model != baseline_judge_model
+    ):
+        failures.append(
+            f"judge_model changed to {report_judge_model!r} from "
+            f"{baseline_judge_model!r}; establish a new baseline before comparing scores"
+        )
+
     baseline_axes = baseline.get("axes", {})
     report_axes = report.get("axes", {})
     for axis, base in baseline_axes.items():
