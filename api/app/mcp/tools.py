@@ -222,7 +222,9 @@ def register_tools(
         facts, never generated. Use them verbatim and never guess a value that is not listed.
         """
         with sessions() as session:
-            rows = session.scalars(select(ProfileFact).order_by(ProfileFact.label)).all()
+            rows = session.scalars(
+                select(ProfileFact).order_by(ProfileFact.label, ProfileFact.key)
+            ).all()
             return ProfileFacts(
                 facts=[
                     ProfileFactOut(key=row.key, label=row.label, value=row.value)

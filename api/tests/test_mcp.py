@@ -254,6 +254,24 @@ async def test_get_profile_facts_returns_curated_answers(mcp_server, session):
     ]
 
 
+@pytest.mark.anyio
+async def test_get_profile_facts_breaks_duplicate_label_ties_by_key(mcp_server, session):
+    from app.models import ProfileFact
+
+    session.add_all(
+        [
+            ProfileFact(key="z_link", label="Link", value="https://z.example"),
+            ProfileFact(key="a_link", label="Link", value="https://a.example"),
+        ]
+    )
+    session.commit()
+
+    async with Client(mcp_server) as client:
+        body = _structured(await client.call_tool("get_profile_facts", {}))
+
+    assert [fact["key"] for fact in body["facts"]] == ["a_link", "z_link"]
+
+
 INITIALIZE = {
     "jsonrpc": "2.0",
     "id": 1,
