@@ -22,6 +22,9 @@ services:
       REDIS_URL: redis://redis:6379/0
       ARTIFACTS_DIR: /srv/artifacts
       MCP_TOKEN: ${MCP_TOKEN:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-https://us.cloud.langfuse.com}
     env_file: [{ path: .env, required: false }]
     ports: ["8000:8000"]
     volumes: ["./data/artifacts:/srv/artifacts"]
@@ -42,6 +45,9 @@ services:
       FAKE_EMBEDDINGS: ${FAKE_EMBEDDINGS:-0}
       GITHUB_LIBRARY_REPO: ${GITHUB_LIBRARY_REPO:-}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-https://us.cloud.langfuse.com}
     volumes: ["./data/artifacts:/srv/artifacts"]
     depends_on:
       postgres: { condition: service_healthy }

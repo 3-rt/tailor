@@ -27,6 +27,9 @@ EMBED_DIM=123
 FAKE_EMBEDDINGS=1
 GITHUB_LIBRARY_REPO=github-repo-sentinel
 GITHUB_TOKEN=github-token-sentinel
+LANGFUSE_PUBLIC_KEY=langfuse-public-sentinel
+LANGFUSE_SECRET_KEY=langfuse-secret-sentinel
+LANGFUSE_HOST=https://langfuse.example
 """)
 
     result = subprocess.run(
@@ -41,6 +44,9 @@ GITHUB_TOKEN=github-token-sentinel
     worker_environment = services["worker"]["environment"]
 
     assert api_environment["MCP_TOKEN"] == "mcp-sentinel"
+    assert api_environment["LANGFUSE_PUBLIC_KEY"] == "langfuse-public-sentinel"
+    assert api_environment["LANGFUSE_SECRET_KEY"] == "langfuse-secret-sentinel"
+    assert api_environment["LANGFUSE_HOST"] == "https://langfuse.example"
     assert "MCP_TOKEN" not in worker_environment
     assert worker_environment == {
         "DATABASE_URL": "postgresql+psycopg://tailor:tailor@postgres:5432/tailor",
@@ -54,4 +60,7 @@ GITHUB_TOKEN=github-token-sentinel
         "FAKE_EMBEDDINGS": "1",
         "GITHUB_LIBRARY_REPO": "github-repo-sentinel",
         "GITHUB_TOKEN": "github-token-sentinel",
+        "LANGFUSE_PUBLIC_KEY": "langfuse-public-sentinel",
+        "LANGFUSE_SECRET_KEY": "langfuse-secret-sentinel",
+        "LANGFUSE_HOST": "https://langfuse.example",
     }

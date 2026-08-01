@@ -1,8 +1,14 @@
+import uuid
 from types import SimpleNamespace
 
 import pytest
+from langfuse import Langfuse
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+    InMemorySpanExporter,
+)
 from pydantic import BaseModel
 
+from app import tracing
 from app.pipeline.llm import LLMRefusal, LLMTruncated, extract, research, usage_of
 
 
@@ -38,6 +44,22 @@ class FakeClient:
         self.messages = FakeMessages(response, self.calls)
 
 
+@pytest.fixture()
+def traced_spans():
+    exporter = InMemorySpanExporter()
+    client = Langfuse(
+        public_key=f"pk-lf-llm-{uuid.uuid4()}",
+        secret_key="sk-lf-test",
+        span_exporter=exporter,
+        tracing_enabled=True,
+    )
+    tracing.reset_tracing()
+    tracing.configure_tracing(client=client)
+    yield exporter
+    client.shutdown()
+    tracing.reset_tracing()
+
+
 def test_extract_returns_parsed_model_and_usage():
     client = FakeClient(
         SimpleNamespace(
@@ -69,6 +91,23 @@ def test_extract_accepts_a_model_override():
     extract(client, "extract the person", Person, model="judge-model")
 
     assert client.calls[0]["model"] == "judge-model"
+
+
+def test_extract_emits_a_generation_span(traced_spans):
+    client = FakeClient(
+        SimpleNamespace(
+            stop_reason="end_turn",
+            parsed_output=Person(name="Basil", age=22),
+            usage=_usage(),
+        )
+    )
+
+    extract(client, "extract the person", Person)
+    tracing.flush_tracing()
+
+    spans = traced_spans.get_finished_spans()
+    assert [span.name for span in spans] == ["llm.extract"]
+    assert spans[0].attributes["langfuse.observation.model.name"] == "claude-opus-5"
 
 
 def test_extract_raises_on_refusal():
@@ -103,6 +142,21 @@ def test_research_collects_text_and_source_urls():
     assert tool["type"] == "web_search_20260209"
     assert tool["name"] == "web_search"
     assert tool["max_uses"] == 5, "the research loop must be bounded (spec section 3)"
+
+
+def test_research_emits_one_generation_span_for_the_whole_loop(traced_spans):
+    response = SimpleNamespace(
+        stop_reason="end_turn",
+        usage=_usage(),
+        content=[SimpleNamespace(type="text", text="Acme builds widgets.")],
+    )
+
+    research(FakeClient(response), "research Acme")
+    tracing.flush_tracing()
+
+    assert [span.name for span in traced_spans.get_finished_spans()] == [
+        "llm.research"
+    ]
 
 
 def test_research_survives_a_search_error_block():

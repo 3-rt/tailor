@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     # Compiled resumes land here. Relative to the api working directory locally, bind-mounted in
     # Compose. Only the path relative to this root is stored on the row.
     artifacts_dir: str = "./data/artifacts"
+    # Tracing is optional everywhere. Without keys, no tracing client is created and local runs and
+    # CI remain independent of Langfuse availability.
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_host: str = "https://us.cloud.langfuse.com"
 
     model_config = {"env_file": "../.env", "extra": "ignore"}
 

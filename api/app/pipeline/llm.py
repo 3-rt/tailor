@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from app.config import settings
 from app.pipeline.events import Usage
+from app.tracing import trace_generation
 
 MAX_PAUSE_RESUMES = 5
 
@@ -66,27 +67,38 @@ def extract(
     `model` defaults to the generation model. Only the eval judge overrides it, so that the model
     grading an answer is not the model that wrote it.
     """
-    resp = client.messages.parse(
-        model=model or settings.anthropic_model,
-        max_tokens=max_tokens,
-        output_format=schema,
-        output_config={"effort": effort},
-        messages=[{"role": "user", "content": prompt}],
-    )
-    if resp.stop_reason == "refusal":
-        # A refusal still billed the turn, so the counts travel with the error.
-        raise _with_usage(
-            LLMRefusal(f"model declined the extraction request: {getattr(resp, 'stop_details', None)}"),
-            Usage.from_response(resp),
+    with trace_generation(
+        "llm.extract",
+        model or settings.anthropic_model,
+        prompt,
+    ) as span:
+        resp = client.messages.parse(
+            model=model or settings.anthropic_model,
+            max_tokens=max_tokens,
+            output_format=schema,
+            output_config={"effort": effort},
+            messages=[{"role": "user", "content": prompt}],
         )
-    if resp.stop_reason == "max_tokens":
-        # Truncated structured output is incomplete JSON, so parsed_output is unusable. Failing here
-        # names the real cause instead of letting a None parse surface as a confusing error downstream.
-        raise _with_usage(
-            LLMTruncated(f"extraction hit the {max_tokens} token cap before finishing"),
-            Usage.from_response(resp),
-        )
-    return resp.parsed_output, Usage.from_response(resp)
+        usage = Usage.from_response(resp)
+        if resp.stop_reason == "refusal":
+            span.finish(None, usage, "refusal")
+            raise _with_usage(
+                LLMRefusal(
+                    "model declined the extraction request: "
+                    f"{getattr(resp, 'stop_details', None)}"
+                ),
+                usage,
+            )
+        if resp.stop_reason == "max_tokens":
+            span.finish(None, usage, f"truncated at {max_tokens} tokens")
+            raise _with_usage(
+                LLMTruncated(
+                    f"extraction hit the {max_tokens} token cap before finishing"
+                ),
+                usage,
+            )
+        span.finish(resp.parsed_output, usage)
+    return resp.parsed_output, usage
 
 
 def research(client, prompt: str, max_uses: int = 5, max_tokens: int = 16384):
@@ -106,44 +118,77 @@ def research(client, prompt: str, max_uses: int = 5, max_tokens: int = 16384):
     sources: list[str] = []
     paused_content: list = []
 
-    for _ in range(MAX_PAUSE_RESUMES + 1):
-        try:
-            resp = client.messages.create(
-                model=settings.anthropic_model,
-                max_tokens=max_tokens,
-                tools=[{"type": "web_search_20260209", "name": "web_search", "max_uses": max_uses}],
-                messages=messages,
-            )
-        except Exception as exc:
-            # An SDK error on a resumed turn does not un-bill the turns before it.
-            _with_usage(exc, total)
-            raise
-        total = total + Usage.from_response(resp)
+    with trace_generation(
+        "llm.research",
+        settings.anthropic_model,
+        prompt,
+    ) as span:
+        for _ in range(MAX_PAUSE_RESUMES + 1):
+            try:
+                resp = client.messages.create(
+                    model=settings.anthropic_model,
+                    max_tokens=max_tokens,
+                    tools=[
+                        {
+                            "type": "web_search_20260209",
+                            "name": "web_search",
+                            "max_uses": max_uses,
+                        }
+                    ],
+                    messages=messages,
+                )
+            except Exception as exc:
+                _with_usage(exc, total)
+                span.finish(None, total, str(exc))
+                raise
+            total = total + Usage.from_response(resp)
 
-        if resp.stop_reason == "refusal":
-            raise _with_usage(
-                LLMRefusal(f"model declined the research request: {getattr(resp, 'stop_details', None)}"), total
-            )
-        if resp.stop_reason == "max_tokens":
-            # The cap covers thinking, the search results, and the report together, so hitting it leaves
-            # prose that stops mid-sentence or never starts. Returning it would let research_node shape a
-            # fragment into a brief that reads complete and carries real citations.
-            raise _with_usage(LLMTruncated(f"research hit the {max_tokens} token cap before finishing"), total)
+            if resp.stop_reason == "refusal":
+                span.finish(None, total, "refusal")
+                raise _with_usage(
+                    LLMRefusal(
+                        "model declined the research request: "
+                        f"{getattr(resp, 'stop_details', None)}"
+                    ),
+                    total,
+                )
+            if resp.stop_reason == "max_tokens":
+                span.finish(None, total, f"truncated at {max_tokens} tokens")
+                raise _with_usage(
+                    LLMTruncated(
+                        f"research hit the {max_tokens} token cap before finishing"
+                    ),
+                    total,
+                )
 
-        text = _text_of(resp)
-        if text:
-            chunks.append(text)
-        for url in _sources_of(resp):
-            if url not in sources:
-                sources.append(url)
+            text = _text_of(resp)
+            if text:
+                chunks.append(text)
+            for url in _sources_of(resp):
+                if url not in sources:
+                    sources.append(url)
 
-        if resp.stop_reason != "pause_turn":
-            return "\n".join(chunks), sources, total
+            if resp.stop_reason != "pause_turn":
+                output = "\n".join(chunks)
+                span.finish(output, total)
+                return output, sources, total
 
-        paused_content.extend(resp.content)
-        messages = [{"role": "user", "content": prompt}, {"role": "assistant", "content": paused_content}]
+            paused_content.extend(resp.content)
+            messages = [
+                {"role": "user", "content": prompt},
+                {"role": "assistant", "content": paused_content},
+            ]
 
-    raise _with_usage(RuntimeError(f"research still paused after {MAX_PAUSE_RESUMES} resumes"), total)
+        span.finish(
+            None,
+            total,
+            f"still paused after {MAX_PAUSE_RESUMES} resumes",
+        )
+
+    raise _with_usage(
+        RuntimeError(f"research still paused after {MAX_PAUSE_RESUMES} resumes"),
+        total,
+    )
 
 
 def _text_of(resp) -> str:
