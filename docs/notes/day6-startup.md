@@ -1,6 +1,6 @@
 # Day 6 startup and handoff
 
-**Day 5 delivery:** The implementation and final-review fix wave are complete on `day5-memory-retrieval-and-mcp`; this note was prepared before the controller's single daily no-mistakes push and draft PR, so no merge or PR number is claimed here. Day 5 added scope-filtered memory retrieval to the tailor and draft stages, immutable applied-memory attribution in the review dossier, the streamable HTTP MCP server and its five tools, the profile-facts store and review panel, and the remaining board overflow affordance. The Day 4 PR remains the latest confirmed merge: [#4](https://github.com/3-rt/tailor/pull/4), merged into `main` as `91a6fde` on 2026-07-31.
+**Day 5 delivery:** Day 5 is merged through [PR #5](https://github.com/3-rt/tailor/pull/5) as `36998b1` on 2026-08-01. It added scope-filtered memory retrieval to the tailor and draft stages, immutable applied-memory attribution in the review dossier, the streamable HTTP MCP server and its five tools, the profile-facts store and review panel, and the remaining board overflow affordance. The implementation and final-review fix wave completed on `day5-memory-retrieval-and-mcp`, and the no-mistakes gate reached `checks-passed` before merge.
 
 ## Where things stand
 
