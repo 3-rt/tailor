@@ -35,6 +35,13 @@ cli = typer.Typer(
 )
 
 REPORTS = Path("evals/reports")
+PRIVATE_OUTCOME_FIELDS = (
+    "answer",
+    "question",
+    "requirements",
+    "cited_evidence",
+    "unsupported_claims",
+)
 
 
 def _write(output_path: Path, payload: dict) -> None:
@@ -240,9 +247,47 @@ def label(
             break
         if outcome.get("error"):
             continue
+        missing_context = [
+            field
+            for field in PRIVATE_OUTCOME_FIELDS
+            if field not in outcome
+        ]
+        if missing_context:
+            typer.echo(
+                f"case {outcome['case_id']} lacks private label context "
+                f"({', '.join(missing_context)}); rerun the eval"
+            )
+            raise typer.Exit(1)
         typer.echo("\n" + "=" * 72)
         typer.echo(f"case {outcome['case_id']}")
+        typer.echo(f"\nQUESTION:\n{outcome['question']}")
+        typer.echo("\nPOSTING REQUIREMENTS:")
+        if outcome["requirements"]:
+            for requirement in outcome["requirements"]:
+                typer.echo(f"- {requirement}")
+        else:
+            typer.echo("none")
         typer.echo(f"\nANSWER:\n{outcome['answer']}")
+        typer.echo("\nCITED EVIDENCE:")
+        if outcome["cited_evidence"]:
+            for index, evidence in enumerate(
+                outcome["cited_evidence"],
+                start=1,
+            ):
+                typer.echo(
+                    f"\n[{index}] {evidence['title']} "
+                    f"({evidence['source_ref']})"
+                )
+                typer.echo(f"claim: {evidence['claim']}")
+                typer.echo(evidence["content"])
+        else:
+            typer.echo("none")
+        typer.echo("\nUNSUPPORTED CLAIMS:")
+        if outcome["unsupported_claims"]:
+            for claim in outcome["unsupported_claims"]:
+                typer.echo(f"- {claim}")
+        else:
+            typer.echo("none")
         typer.echo(
             f"\ncitations: {outcome['citation_count']}  "
             f"flagged claims: {outcome['unsupported_count']}"
@@ -379,7 +424,8 @@ def redact_cmd(
     """Drop generated answers from the report uploaded by CI."""
     blob = json.loads(report.read_text())
     for outcome in blob.get("outcomes", []):
-        outcome.pop("answer", None)
+        for field in PRIVATE_OUTCOME_FIELDS:
+            outcome.pop(field, None)
     _write(out, blob)
     typer.echo(f"redacted {report} -> {out}")
 

@@ -168,6 +168,28 @@ def test_the_runner_counts_deterministic_grounding_signals(session, tmp_path):
     )
     assert report.answers_with_unsupported_claims == 1
     assert report.outcomes[0].unsupported_count == 1
+    assert report.outcomes[0].unsupported_claims == ["I led a team of 40"]
+
+
+def test_the_runner_preserves_private_context_for_hand_labelling(session, tmp_path):
+    install_snapshot(session, FakeEmbedder(), load_snapshot(path=FIXTURE))
+    report = run_eval(
+        session,
+        FakeGenerator(unsupported=["I led a team of 40"]),
+        FakeJudge(),
+        FakeEmbedder(),
+        _cases(1),
+        _voice(),
+        artifacts_dir=tmp_path,
+    )
+
+    outcome = report.outcomes[0]
+    assert outcome.question == "Tell us about an agentic system you have built."
+    assert outcome.requirements == ["LangGraph"]
+    assert outcome.cited_evidence[0].claim == "I built Lattice"
+    assert outcome.cited_evidence[0].source_ref
+    assert outcome.cited_evidence[0].content
+    assert outcome.unsupported_claims == ["I led a team of 40"]
 
 
 def test_the_runner_never_writes_into_the_jobs_table(session, tmp_path):

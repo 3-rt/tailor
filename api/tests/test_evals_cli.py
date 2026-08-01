@@ -25,6 +25,17 @@ def test_redact_removes_generated_answers_from_the_upload(tmp_path):
                     {
                         "case_id": "c1",
                         "answer": "private generated answer",
+                        "question": "private question",
+                        "requirements": ["private requirement"],
+                        "cited_evidence": [
+                            {
+                                "claim": "private claim",
+                                "source_ref": "private-ref",
+                                "title": "private title",
+                                "content": "private evidence",
+                            }
+                        ],
+                        "unsupported_claims": ["private unsupported claim"],
                         "rationales": {"grounding": "supported"},
                     }
                 ],
@@ -39,7 +50,14 @@ def test_redact_removes_generated_answers_from_the_upload(tmp_path):
 
     assert result.exit_code == 0
     outcome = json.loads(summary.read_text())["outcomes"][0]
-    assert "answer" not in outcome
+    for private_field in (
+        "answer",
+        "question",
+        "requirements",
+        "cited_evidence",
+        "unsupported_claims",
+    ):
+        assert private_field not in outcome
     assert outcome["rationales"] == {"grounding": "supported"}
 
 
@@ -52,8 +70,19 @@ def test_label_count_means_cases_not_individual_axis_rows(tmp_path, monkeypatch)
                     {
                         "case_id": case_id,
                         "answer": f"answer {case_id}",
+                        "question": f"question {case_id}",
+                        "requirements": [f"requirement {case_id}"],
+                        "cited_evidence": [
+                            {
+                                "claim": f"claim {case_id}",
+                                "source_ref": f"source {case_id}",
+                                "title": f"title {case_id}",
+                                "content": f"evidence {case_id}",
+                            }
+                        ],
+                        "unsupported_claims": [f"unsupported {case_id}"],
                         "citation_count": 1,
-                        "unsupported_count": 0,
+                        "unsupported_count": 1,
                         "scores": {
                             "grounding": 5,
                             "voice": 4,
@@ -82,3 +111,12 @@ def test_label_count_means_cases_not_individual_axis_rows(tmp_path, monkeypatch)
     ]
     assert len(rows) == 6
     assert {row["case_id"] for row in rows} == {"c1", "c2"}
+    for context in (
+        "question c1",
+        "requirement c1",
+        "claim c1",
+        "source c1",
+        "evidence c1",
+        "unsupported c1",
+    ):
+        assert context in result.stdout

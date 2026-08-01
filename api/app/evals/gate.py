@@ -42,27 +42,52 @@ def check(
                 "a single unsupported claim is not averaged away"
             )
 
-    base_recall = (
-        baseline.get("retrieval", {})
-        .get("modes", {})
-        .get("hybrid", {})
-        .get("recall_at_5")
-    )
-    current_recall = (
-        report.get("retrieval", {})
-        .get("modes", {})
-        .get("hybrid", {})
-        .get("recall_at_5")
-    )
-    if (
-        base_recall is not None
-        and current_recall is not None
-        and current_recall < base_recall - RECALL_TOLERANCE
-    ):
-        failures.append(
-            f"hybrid recall@5 fell to {current_recall:.3f} from "
-            f"{base_recall:.3f} (tolerance {RECALL_TOLERANCE})"
-        )
+    baseline_retrieval = baseline.get("retrieval")
+    if isinstance(baseline_retrieval, dict):
+        current_retrieval = report.get("retrieval")
+        if not isinstance(current_retrieval, dict):
+            failures.append(
+                "retrieval report is missing but the baseline gates retrieval"
+            )
+        else:
+            baseline_k = baseline_retrieval.get("k")
+            current_k = current_retrieval.get("k")
+            if current_k != baseline_k:
+                failures.append(
+                    f"retrieval k changed to {current_k} from {baseline_k}"
+                )
+
+            baseline_retrieval_count = baseline_retrieval.get("case_count", 0)
+            current_retrieval_count = current_retrieval.get("case_count", 0)
+            if current_retrieval_count < baseline_retrieval_count:
+                failures.append(
+                    "retrieval corpus shrank: case_count "
+                    f"{current_retrieval_count} is below the baseline's "
+                    f"{baseline_retrieval_count}"
+                )
+
+            base_recall = (
+                baseline_retrieval.get("modes", {})
+                .get("hybrid", {})
+                .get("recall_at_5")
+            )
+            current_recall = (
+                current_retrieval.get("modes", {})
+                .get("hybrid", {})
+                .get("recall_at_5")
+            )
+            if base_recall is not None and current_recall is None:
+                failures.append(
+                    "hybrid recall is missing but the baseline gates it"
+                )
+            elif (
+                base_recall is not None
+                and current_recall < base_recall - RECALL_TOLERANCE
+            ):
+                failures.append(
+                    f"hybrid recall@5 fell to {current_recall:.3f} from "
+                    f"{base_recall:.3f} (tolerance {RECALL_TOLERANCE})"
+                )
 
     case_count = report.get("case_count", 0)
     failed_cases = report.get("failed_cases", 0)

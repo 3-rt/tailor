@@ -83,6 +83,36 @@ def test_a_small_recall_wobble_passes():
     )
 
 
+def test_a_missing_retrieval_report_fails_when_the_baseline_has_one():
+    degraded = _report(retrieval=None)
+    failures = check(degraded, _report())
+    assert any("retrieval" in failure and "missing" in failure for failure in failures)
+
+
+def test_retrieval_k_must_match_the_baseline():
+    degraded = _report()
+    degraded["retrieval"]["k"] = 10
+    failures = check(degraded, _report())
+    assert any("retrieval k" in failure for failure in failures)
+
+
+def test_a_shrinking_retrieval_corpus_fails():
+    degraded = _report()
+    degraded["retrieval"]["case_count"] = 11
+    failures = check(degraded, _report())
+    assert any("retrieval corpus shrank" in failure for failure in failures)
+
+
+def test_missing_hybrid_recall_fails_when_the_baseline_has_it():
+    degraded = _report()
+    del degraded["retrieval"]["modes"]["hybrid"]["recall_at_5"]
+    failures = check(degraded, _report())
+    assert any(
+        "hybrid recall" in failure and "missing" in failure
+        for failure in failures
+    )
+
+
 def test_too_many_failed_cases_fails():
     degraded = _report(failed_cases=5)
     assert any("failed" in failure for failure in check(degraded, _report()))

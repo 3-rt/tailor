@@ -11,6 +11,7 @@ on:
       - "api/app/pipeline/**"
       - "api/app/memory/**"
       - "api/app/library/search.py"
+      - "api/app/config.py"
       - "api/app/evals/**"
       - "api/evals/corpus/**"
       - "api/evals/baselines/**"

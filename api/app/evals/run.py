@@ -25,20 +25,50 @@ from app.pipeline.state import JobState
 
 
 @dataclass(frozen=True)
+class CitedEvidence:
+    claim: str
+    source_ref: str
+    title: str
+    content: str
+
+    def to_dict(self) -> dict:
+        return {
+            "claim": self.claim,
+            "source_ref": self.source_ref,
+            "title": self.title,
+            "content": self.content,
+        }
+
+
+@dataclass(frozen=True)
 class CaseOutcome:
     case_id: str
+    question: str = ""
+    requirements: list[str] = field(default_factory=list)
     answer: str = ""
-    citation_count: int = 0
-    unsupported_count: int = 0
+    cited_evidence: list[CitedEvidence] = field(default_factory=list)
+    unsupported_claims: list[str] = field(default_factory=list)
     over_limit: bool = False
     scores: dict[str, int] = field(default_factory=dict)
     rationales: dict[str, str] = field(default_factory=dict)
     error: str | None = None
 
+    @property
+    def citation_count(self) -> int:
+        return len(self.cited_evidence)
+
+    @property
+    def unsupported_count(self) -> int:
+        return len(self.unsupported_claims)
+
     def to_dict(self) -> dict:
         return {
             "case_id": self.case_id,
+            "question": self.question,
+            "requirements": self.requirements,
             "answer": self.answer,
+            "cited_evidence": [item.to_dict() for item in self.cited_evidence],
+            "unsupported_claims": self.unsupported_claims,
             "citation_count": self.citation_count,
             "unsupported_count": self.unsupported_count,
             "over_limit": self.over_limit,
@@ -236,6 +266,7 @@ def run_eval(
             continue
 
         answer = state.answers[0]
+        entries_by_id = {entry.entry_id: entry for entry in entries}
         verdict = judge_answer(
             judge_llm,
             case,
@@ -246,9 +277,19 @@ def run_eval(
         outcomes.append(
             CaseOutcome(
                 case_id=case.case_id,
+                question=case.question,
+                requirements=list(case.requirements),
                 answer=answer.answer,
-                citation_count=len(answer.citations),
-                unsupported_count=len(answer.unsupported_claims),
+                cited_evidence=[
+                    CitedEvidence(
+                        claim=citation.claim,
+                        source_ref=citation.source_ref,
+                        title=entries_by_id[citation.entry_id].title,
+                        content=entries_by_id[citation.entry_id].content,
+                    )
+                    for citation in answer.citations
+                ],
+                unsupported_claims=list(answer.unsupported_claims),
                 over_limit=answer.over_limit,
                 scores=verdict.scores,
                 rationales=verdict.rationales,
