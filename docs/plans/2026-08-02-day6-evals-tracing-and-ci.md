@@ -1,6 +1,8 @@
 # Day 6: Evals, Calibration, Tracing and CI Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task, sequentially, in one session. Steps use checkbox (`- [ ]`) syntax for tracking.
+>
+> **Do not use subagent-driven-development, and do not fan work out to parallel subagents.** Basil weighs token cost above wall-clock speed (2026-08-01). A fresh subagent per task re-reads context every time and multiplies token spend for a solo sprint that has almost no true parallelism. Run the tasks in order in this session. The only sanctioned exception is a genuinely independent, noisy investigation (a broad log trawl or a wide grep sweep) where the findings are small and the output would otherwise flood context; even then, prefer doing it inline first.
 
 **Goal:** Put a number on the intelligence. Build a separate eval harness over a real case corpus, an LLM judge on grounding, voice and job-description coverage that is calibrated against Basil's hand labels rather than trusted by assertion, a labelled retrieval eval reporting recall@5 for hybrid versus vector-only, a GitHub Actions gate that fails a prompt regression, and Langfuse tracing so every agent run has receipts.
 
@@ -33,7 +35,9 @@ These were judgement calls, not spec text. Confirm or change them before executi
 
 1. **The judge is a different model from the generator.** Generation defaults to `claude-opus-5`; `judge_model` defaults to `claude-sonnet-5`. A judge that is the same model scoring its own output is a known bias, and the whole point of Day 6 is that the number is trustworthy. Task 6 measures agreement for both candidates against the same hand labels, so this default is proven or replaced by measurement rather than left as an assertion.
 2. **The eval isolates the draft stage rather than running the whole graph.** A case supplies the parsed JD and a fixed research brief, and the harness calls `draft_node` directly. Running ingest and research per case would make every eval number depend on live web search, which is non-deterministic, slow, and not what the three axes measure. Ingest parsing keeps its own unit tests. This is stated in the report so nobody reads the numbers as end-to-end numbers.
-3. **The eval corpus is committed data, not the live database.** `api/evals/corpus/library_snapshot.jsonl` holds the 31 verified entries without embeddings, and the harness re-embeds them into a dedicated `tailor_evals` database. Without this, recall@5 is unreproducible and CI cannot run at all, because `master.md` lives outside the repo. The snapshot puts Basil's real resume content in the repository; the repo is private, so this is acceptable today, and Task 11 records it in the backlog next to the existing template-contact-details item.
+3. **The eval corpus is committed data, not the live database.** `api/evals/corpus/library_snapshot.jsonl` holds the verified entries without embeddings, and the harness re-embeds them into a dedicated `tailor_evals` database. Without this, recall@5 is unreproducible and CI cannot run at all, because `master.md` lives outside the repo. The snapshot puts Basil's real resume content in the repository; the repo is private, so this is acceptable today, and Task 11 records it in the backlog next to the existing template-contact-details item.
+
+10. **The 11 per-company tailoring notes are excluded from the eval snapshot, and flagged for removal from the live citable library.** This was found while writing the plan, by running the real draft-stage query for the live Cortex Labs question against the real library. Four of the eight entries the draft prompt received were tailoring notes: Company G, Company A, Company C and Company I. Half the evidence window is spent on notes about how Basil tailored a resume for some other company, several of which he describes as speculative applications. These entries are meta-commentary about the application process, not evidence about his experience, so a draft citing one is citing his own tailoring notes as a source. Task 2 excludes them from the snapshot; Task 2 Step 6a de-verifies them in the live library, which is reversible with one CLI command and does not touch `master.md`. Editing `master.md` itself stays Basil's, per the existing backlog item.
 4. **Retrieval labels key on `source_ref`, not on entry id.** Library entry UUIDs are regenerated on every re-import, so an id-keyed label file would silently decay to zero recall. `source_ref` is unique and stable.
 5. **The voice axis is not gated until the voice corpus has at least 3 accepted answers.** Voice is defined by the spec as similarity to accepted past answers, and there is exactly one accepted edit in the database today. Scoring voice against a single sample would produce a number that looks like evidence and is not. The harness reports `voice_corpus_size`, scores the axis when it can, and the gate skips it below the floor.
 6. **The gate tolerance is measured, not guessed.** The judge is sampled and `llm.py` cannot send sampling parameters, so repeated judge runs differ. Task 6 measures judge self-consistency by scoring the same outputs twice, and the per-axis gate tolerance is set from that measured noise. A tolerance invented before measuring would either wave regressions through or fail CI on noise.
@@ -50,6 +54,7 @@ Do not re-derive these. They were checked against the real SDK, the real databas
 - **Langfuse without credentials degrades safely.** `get_client()` with no keys logs `Authentication error: Langfuse client initialized without public_key. Client will be disabled.`, then every span operation no-ops and `flush()` returns normally. Verified by running a full nested span tree with the environment variables unset; the process survived. This is what makes tracing optional rather than a new hard dependency for local dev.
 - **Tracing is testable fully offline.** `Langfuse(public_key="pk-lf-test", secret_key="sk-lf-test", span_exporter=InMemorySpanExporter())` exports real spans to memory with no network. A three-level tree (`pipeline.run` -> `node.draft` -> `llm.extract`) produced exactly 3 finished spans, with `langfuse.observation.type` equal to `generation` on the leaf and `usage_details` serialised as `{"input": 10, "output": 5, "cache_read_input_tokens": 2}`. The importable path is `from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter`.
 - The vector-only ranking SQL in Task 1 runs against the live database. Querying with `master.md#projects-lattice`'s own embedding returns itself first, then `projects-agent-garden`, `backlog-notes-kirin-swe-variant`, `projects-archie`, `backlog-notes-langgraph-langchain`. Nearest-neighbour ordering is sane, so a recall@5 number from it will be meaningful rather than noise.
+- **Eleven of the 31 verified entries are per-company tailoring notes, and they are crowding real evidence out of the draft prompt.** Running the real draft-stage retrieval for the live Cortex Labs question (`python -m app.cli search "Agent Infrastructure Engineer Tell us about an agentic system you have built and what made it hard" --verified-only`) returns, in order: Lattice, Agent Garden, **Company G variant**, LangGraph/LangChain, **Company A variant**, Hermes, **Company C variant**, **Company I variant**. Four of the eight slots the draft prompt gets are notes about tailoring a resume for a different company. Separately, across the 6 drafts already generated, only three entries were ever cited (`projects-lattice` 25 times, `personal-color-old-school-gym-find` 12, `hobbies-outside-of-tech-answers` 3) and no variant note among them, so this has degraded retrieval without yet corrupting a citation. Decision 10 and Task 2 Step 6a act on it.
 - The live database holds **31 verified entries** (14 categorised `skills`, 8 `backlog-notes`, 6 `projects`, 2 `experience`, 1 uncategorised) and 88 unverified GitHub entries. It also holds 3 jobs, 6 drafts, 1 edit, and 2 memories. The eval corpus therefore cannot be exported from the jobs table, which has 3 rows; it has to be written.
 - The library already contains real job-description material for real companies Basil applied to: `master.md#backlog-notes-company-b-product-engineer-variant`, and the equivalent variants for Company A, Company C, Company E, Company G, Company H, Company I, Company J, Company K, plus `master.md#backlog-notes-company-f-four-internship-variants` and `master.md#backlog-notes-company-d`. Each records the real "Wants:" requirements from the posting. This is where the corpus comes from.
 - The live Cortex Labs job `f4e453ba-8e2c-4495-965b-3a48af982a2c` parses to role `Agent Infrastructure Engineer`, company `Cortex Labs`, location `San Francisco, hybrid`, 5 requirements, and 2 questions: one with `word_limit: 200` and one with `char_limit: 600`. These are used verbatim as the first two corpus cases.
@@ -369,9 +374,17 @@ from app.models import LibraryEntry
 
 def test_the_committed_snapshot_loads_and_is_all_verified():
     entries = load_snapshot()
-    assert len(entries) >= 30
+    assert len(entries) >= 18
     assert all(e.verified for e in entries), "the snapshot is the citable corpus"
     assert len({e.source_ref for e in entries}) == len(entries)
+
+
+def test_the_snapshot_excludes_per_company_tailoring_notes():
+    """Those entries are notes about how a past resume was tailored, not evidence about Basil's
+    experience. They were taking four of the eight slots in the real draft prompt."""
+    refs = {e.source_ref for e in load_snapshot()}
+    assert not [ref for ref in refs if "variant" in ref]
+    assert "master.md#backlog-notes-company-d" not in refs
 
 
 def test_installing_the_snapshot_embeds_every_entry(session):
@@ -655,7 +668,7 @@ def case_to_brief(case: EvalCase) -> ResearchBrief:
 
 - [ ] **Step 6: Export the library snapshot**
 
-Run against the live stack:
+Run against the live stack. The `not in` list is the 11 per-company tailoring notes from decision 10; they are meta-commentary about how Basil tailored a past resume, not evidence about his experience, and they were consuming half the draft prompt's evidence window.
 
 ```bash
 cd /Users/basilliu/Projects/tailor
@@ -664,18 +677,48 @@ select json_build_object(
   'source_ref', source_ref, 'title', title, 'content', content,
   'source', source, 'category', category, 'details', details, 'verified', verified
 )::text
-from library_entries where verified order by source_ref;
+from library_entries
+where verified
+  and source_ref not like '%variant%'
+  and source_ref <> 'master.md#backlog-notes-company-d'
+order by source_ref;
 " > api/evals/corpus/library_snapshot.jsonl
 ```
 
-Create the directory first if psql complains. Then confirm:
+`%variant%` catches ten of them; Company D is the eleventh and is named separately because its `source_ref` does not carry the word. Create the directory first if psql complains. Then confirm:
 
 ```bash
-wc -l api/evals/corpus/library_snapshot.jsonl   # expect 31
+wc -l api/evals/corpus/library_snapshot.jsonl   # expect 20
+grep -c variant api/evals/corpus/library_snapshot.jsonl   # expect 0 matching lines
 head -c 200 api/evals/corpus/library_snapshot.jsonl
 ```
 
 If any line is not valid JSON, fix the export rather than hand-editing the file. Task 7 adds an `export-library` CLI command that replaces this one-off, but the file is needed now to write the retrieval labels against.
+
+- [ ] **Step 6a: De-verify the tailoring notes in the live library**
+
+The snapshot fix only cleans the eval. The same 11 entries are still citable in real applications, which is the actual bug. De-verify them:
+
+```bash
+cd /Users/basilliu/Projects/tailor
+docker compose exec -T postgres psql -U tailor -d tailor -c "
+update library_entries set verified = false
+where verified
+  and (source_ref like '%variant%' or source_ref = 'master.md#backlog-notes-company-d');
+"
+```
+
+Expect `UPDATE 11`. Then confirm the draft stage now retrieves real material:
+
+```bash
+docker compose exec -T api python -m app.cli search \
+  "Agent Infrastructure Engineer Tell us about an agentic system you have built and what made it hard" \
+  --verified-only
+```
+
+Before this change the top eight were Lattice, Agent Garden, **Company G variant**, LangGraph/LangChain, **Company A variant**, Hermes, **Company C variant**, **Company I variant**. Afterwards no variant should appear. Record the new top eight; it goes in the handoff note as a before-and-after.
+
+This is fully reversible with `python -m app.cli verify --id <id>` and it does not touch `master.md`, which stays Basil's to edit. If the new top eight looks worse rather than better, that is a real finding: report it and revert rather than proceeding.
 
 - [ ] **Step 7: Write the retrieval cases**
 
@@ -739,6 +782,10 @@ That covers Company A, Company B, Company C, Company E, Company G, Company H, Co
 6. "Tell us about a time you shipped something end to end." (word_limit 200)
 7. "What is something you have learned recently outside of work?" (char_limit 600)
 8. "Write a short cover letter for this role." (word_limit 300)
+
+Reading these entries for job-description requirements is legitimate even though Step 6a just made them uncitable: they record what a real posting asked for, which is JD data, not a claim about Basil. The two uses are separate and the exclusion above is only about what a draft may cite as evidence.
+
+Weight the corpus toward the roles Basil is actually targeting: AI startups and forward-deployed-engineer-shaped work. Basil has said some of these applications were speculative rather than representative. Cortex Labs, Company B, Company C and Company K are the closest archetypes and should carry three cases each; the rest carry one or two. If Basil names a company as not representative, drop its cases; that is a one-line deletion from the JSONL and needs no code change.
 
 Rules while writing them, from the Global Constraints: `requirements` must be lifted from the variant entry, never invented, and `brief` is a two to three sentence factual summary drawn from the same entry. If a variant entry does not record enough to write a case honestly, skip that company and note it in the commit message. Aim for 30 cases and accept fewer rather than fabricating; the harness reports `case_count` so the number is never overstated.
 
