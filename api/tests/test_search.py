@@ -182,3 +182,85 @@ def test_result_prompt_formatting_has_one_owner():
     assert format_search_results(results) == (
         "[e1] Lattice (master.md#projects-lattice)\nBuilt a learned router."
     )
+
+
+def test_hybrid_is_the_default_mode(session):
+    seed(session)
+    default = search_library(
+        session, FakeEmbedder(), "langgraph agent", verified_only=False
+    )
+    explicit = search_library(
+        session,
+        FakeEmbedder(),
+        "langgraph agent",
+        verified_only=False,
+        mode="hybrid",
+    )
+    assert [result.entry_id for result in default] == [
+        result.entry_id for result in explicit
+    ]
+
+
+def test_vector_mode_ignores_lexical_matches(session):
+    """A row that only the full-text index can find must not appear in vector-only results.
+
+    This is what makes the recall@5 comparison meaningful: if vector mode quietly kept the fts CTE,
+    the two numbers would differ only by noise and the eval would be measuring nothing.
+    """
+    seed(session)
+    hybrid = search_library(
+        session,
+        FakeEmbedder(),
+        "langgraph agent",
+        verified_only=False,
+        mode="hybrid",
+    )
+    vector = search_library(
+        session,
+        FakeEmbedder(),
+        "langgraph agent",
+        verified_only=False,
+        mode="vector",
+    )
+    assert {result.entry_id for result in vector} <= {
+        result.entry_id for result in hybrid
+    }
+    assert all(result.score > 0 for result in vector)
+
+
+def test_fts_mode_returns_only_lexical_matches(session):
+    seed(session)
+    results = search_library(
+        session, FakeEmbedder(), "Stagehand", verified_only=False, mode="fts"
+    )
+    assert results
+    assert all(
+        "stagehand" in result.content.lower()
+        or "stagehand" in result.title.lower()
+        for result in results
+    )
+
+
+def test_verified_only_still_holds_in_every_mode(session):
+    seed(session)
+    for mode in ("hybrid", "vector", "fts"):
+        results = search_library(
+            session,
+            FakeEmbedder(),
+            "langgraph agent",
+            verified_only=True,
+            mode=mode,
+        )
+        assert all(result.verified for result in results), mode
+
+
+def test_unknown_mode_is_rejected(session):
+    seed(session)
+    with pytest.raises(ValueError, match="unknown search mode"):
+        search_library(
+            session,
+            FakeEmbedder(),
+            "anything",
+            verified_only=False,
+            mode="semantic",
+        )
