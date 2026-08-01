@@ -10,6 +10,7 @@ on:
     paths:
       - "api/app/pipeline/**"
       - "api/app/memory/**"
+      - "api/app/answer_limits.py"
       - "api/app/library/search.py"
       - "api/app/library/embedder.py"
       - "api/app/config.py"
