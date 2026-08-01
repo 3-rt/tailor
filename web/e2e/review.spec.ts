@@ -94,6 +94,12 @@ test("shows citations and unsupported claims beside the generated answer", async
   await expect(editor).toContainText("Verified claim");
 });
 
+test("shows which learned rules produced an answer", async ({ page }) => {
+  await expect(
+    page.getByLabel("Memories applied to this draft").first(),
+  ).toContainText("Written under 1 learned rule");
+});
+
 test("deactivates a learned memory without deleting the accepted edit", async ({
   page,
 }) => {

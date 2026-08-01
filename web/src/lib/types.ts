@@ -115,6 +115,7 @@ export type ReviewDraft = {
   unsupported_claims: string[];
   over_limit: boolean;
   latest_edit: Edit | null;
+  applied_memories: Memory[];
 };
 
 export type ReviewPayload = {
@@ -139,6 +140,7 @@ export type ReviewPayload = {
     tex_available: boolean;
     compile_error: string | null;
     sources: Record<string, SourceEvidence>;
+    applied_memories: Memory[];
   } | null;
   drafts: ReviewDraft[];
 };

@@ -101,6 +101,7 @@ export const REVIEW: ReviewPayload = {
         verified: true,
       },
     },
+    applied_memories: [],
   },
   drafts: [
     {
@@ -121,6 +122,7 @@ export const REVIEW: ReviewPayload = {
       unsupported_claims: [],
       over_limit: false,
       latest_edit: null,
+      applied_memories: [MEMORIES[0]],
     },
   ],
 };

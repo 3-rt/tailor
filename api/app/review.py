@@ -76,6 +76,28 @@ def memory_dict(memory: Memory | None) -> dict | None:
     }
 
 
+def applied_memories(session: Session, raw_ids: list | None) -> list[dict]:
+    """Resolve the memories an artifact was generated under, deactivated ones included.
+
+    Attribution is history rather than current policy: a rule that shaped this answer stays on the
+    record after Basil turns it off, so the artifact and the ledger never disagree about what
+    produced the text. Unparseable ids are skipped rather than raising, because a bad id in a jsonb
+    column must not take down the whole review page.
+    """
+    ids: list[uuid.UUID] = []
+    for raw in raw_ids or []:
+        try:
+            ids.append(uuid.UUID(str(raw)))
+        except (TypeError, ValueError):
+            continue
+    if not ids:
+        return []
+    rows = session.scalars(select(Memory).where(Memory.id.in_(ids))).all()
+    by_id = {row.id: row for row in rows}
+    # Retrieval order is the order they were ranked in, which is worth preserving in the UI.
+    return [memory_dict(by_id[i]) for i in ids if i in by_id]
+
+
 def edit_dict(
     session: Session,
     edit: Edit | None,
@@ -172,6 +194,9 @@ def build_review(session: Session, job: Job) -> dict:
                 "tex_available": bool(resume.tex),
                 "compile_error": resume.compile_error,
                 "sources": _source_map(session, resume.plan),
+                "applied_memories": applied_memories(
+                    session, resume.applied_memory_ids
+                ),
             }
         ),
         "drafts": [
@@ -189,6 +214,9 @@ def build_review(session: Session, job: Job) -> dict:
                 "unsupported_claims": draft.unsupported_claims,
                 "over_limit": draft.over_limit,
                 "latest_edit": edit_dict(session, current),
+                "applied_memories": applied_memories(
+                    session, draft.applied_memory_ids
+                ),
             }
             for draft in drafts
             for current in [latest_edit(session, draft.id)]
