@@ -45,7 +45,8 @@ def session(test_engine):
     with maker() as s:
         s.execute(
             text(
-                "TRUNCATE edits, memories, library_entries, drafts, resume_versions, events, jobs "
+                "TRUNCATE edits, memories, library_entries, drafts, resume_versions, events, "
+                "profile_facts, jobs "
                 "RESTART IDENTITY CASCADE"
             )
         )

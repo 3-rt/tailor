@@ -161,6 +161,24 @@ class Memory(Base):
     )
 
 
+class ProfileFact(Base):
+    """One canned answer to a standard application form field.
+
+    Deliberately outside the generation path. These answers are legal and compensation facts where an
+    invented value is a lie on a real application, so they are curated rather than drafted.
+    """
+
+    __tablename__ = "profile_facts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    key: Mapped[str] = mapped_column(Text, unique=True)
+    label: Mapped[str] = mapped_column(Text)
+    value: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class Edit(Base):
     """An immutable accepted before/after pair and the memory learned from it."""
 
