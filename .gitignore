@@ -9,3 +9,10 @@ data/
 # Playwright
 web/test-results/
 web/playwright-report/
+
+api/evals/reports/
+# Basil's real resume material and his real application answers. Regenerated locally with
+# `python -m app.evals.cli export-library` / `export-voice`, and handed to CI as a secret.
+# Committed fixtures live in api/tests/fixtures/ and describe a fictional person.
+api/evals/corpus/library_snapshot.jsonl
+api/evals/corpus/voice_samples.jsonl
