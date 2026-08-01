@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "c=$(jq -r '.tool_input.command // \"\"'); case \"$c\" in (*no-mistakes*) exit 0 ;; esac; case \"$c\" in (*git*push*) ;; (*) exit 0 ;; esac; base=$(git merge-base origin/main HEAD 2>/dev/null); changed=''; [ -n \"$base\" ] && changed=$(git diff --name-only \"$base\" HEAD 2>/dev/null); ok=0; if [ -n \"$changed\" ]; then offenders=$(printf '%s\\n' \"$changed\" | while IFS= read -r p; do [ -n \"$p\" ] || continue; case \"$p\" in (docs/*|README.md|AGENTS.md|CLAUDE.md) ;; (*) printf x ;; esac; done); [ -z \"$offenders\" ] && ok=1; fi; [ \"$ok\" = \"1\" ] && exit 0; jq -n '{hookSpecificOutput:{hookEventName:\"PreToolUse\",permissionDecision:\"deny\",permissionDecisionReason:\"This push is not documentation-only, so it needs the gate. Use: git push no-mistakes <branch> (see AGENTS.md). Pushes touching only docs/, README, AGENTS or CLAUDE go direct to origin automatically.\"}}'; exit 0"
+            "command": "c=$(jq -r '.tool_input.command // \"\"'); case \"$c\" in (*no-mistakes*) exit 0 ;; esac; case \"$c\" in (*git*push*) ;; (*) exit 0 ;; esac; case \"$c \" in (*\" main \"*|*\" master \"*|*\":main \"*|*\":master \"*) ;; (*) exit 0 ;; esac; jq -n '{hookSpecificOutput:{hookEventName:\"PreToolUse\",permissionDecision:\"deny\",permissionDecisionReason:\"That push names main or master. Push a working branch and open a pull request instead, and gate the day with git push no-mistakes <branch> (see AGENTS.md). This is only the early-feedback mirror; .githooks/pre-push is the authoritative check and sees the real destination ref.\"}}'; exit 0"
           }
         ]
       }

@@ -1,53 +1,41 @@
 #!/bin/sh
-# Blocks direct pushes of CODE to origin so it routes through the no-mistakes gate (see AGENTS.md).
-# Works for any agent or human, not just one coding harness.
+# Protects the default branch. Everything else may be pushed freely.
 #
-# Documentation-only pushes go straight through. Plans, notes and specs are reviewed by Basil, not
-# by an AI code reviewer, and spending a gate run on a Markdown file cost money for no benefit.
-# The gate is for execution, not for planning.
-# Escape hatch for anything this misjudges: git push --no-verify origin <branch>
+# Rationale (see AGENTS.md). The no-mistakes gate exists so unreviewed code never lands on main.
+# Pushing a working branch to origin does not land anything on main: it is a backup and a review
+# surface, and the branch still has to be gated and merged deliberately. The old rule blocked every
+# push to origin, which protected main no better and did stop an agent from sharing work, saving a
+# branch, or opening a draft PR without a human running the command by hand.
+#
+# So: pushes targeting main or master are blocked, pushes to any other branch are allowed, and the
+# once-daily `git push no-mistakes <branch>` review before merge is unchanged.
+#
+# Works for any agent or human, not just one coding harness. Override: --no-verify.
 remote="$1"
 url="$2"
 
-blocked=0
-[ "$remote" = "origin" ] && blocked=1
-case "$url" in *github.com*) blocked=1 ;; esac
-[ "$blocked" = "1" ] || exit 0
+targets_origin=0
+[ "$remote" = "origin" ] && targets_origin=1
+case "$url" in (*github.com*) targets_origin=1 ;; esac
+[ "$targets_origin" = "1" ] || exit 0
 
-# Everything on this branch that origin/main does not already have. Anything unexpected (detached
-# HEAD, no origin/main, an empty range) leaves `changed` empty and the push is blocked: fail closed.
-base=$(git merge-base origin/main HEAD 2>/dev/null)
-changed=""
-[ -n "$base" ] && changed=$(git diff --name-only "$base" HEAD 2>/dev/null)
+# stdin carries one line per ref being pushed: <local ref> <local sha> <remote ref> <remote sha>.
+# This is the only place the real destination is known, which is why the decision lives here rather
+# than in any harness-specific mirror of this rule.
+protected=""
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+  [ -n "$remote_ref" ] || continue
+  case "$remote_ref" in
+    (refs/heads/main|refs/heads/master) protected="$remote_ref" ;;
+  esac
+done
 
-# Deliberately `case` in a `while read` loop rather than `grep -qv` or `for path in $changed`.
-# The grep on this machine is ugrep, whose -qv exit status disagrees with both GNU grep and its own
-# -cv, and a regex version silently passed code through as documentation. `for path in $changed`
-# is no better: zsh does not word-split unquoted expansions, so it would see one blob instead of
-# many paths. This form behaves identically in sh, bash and zsh, which matters because the mirror
-# of this rule in .claude/settings.json runs under whichever shell the harness picks.
-docs_only=0
-if [ -n "$changed" ]; then
-  # The leading "(" on each case pattern is required, not style: bash 3.2 (what macOS ships) matches
-  # parentheses when parsing $( ), so a bare "pattern)" closes the command substitution early and the
-  # whole hook dies with a syntax error. POSIX allows the opening paren and it balances the parse.
-  offenders=$(printf '%s\n' "$changed" | while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    case "$path" in
-      (docs/*|README.md|AGENTS.md|CLAUDE.md) ;;
-      (*) printf 'x' ;;
-    esac
-  done)
-  [ -z "$offenders" ] && docs_only=1
+if [ -n "$protected" ]; then
+  echo "Refusing to push straight to $protected." >&2
+  echo "Open a pull request from a working branch instead, and gate the day's work with:" >&2
+  echo "  git push no-mistakes <branch>   (see AGENTS.md)" >&2
+  echo "Override, if you really mean it: git push --no-verify origin <branch>" >&2
+  exit 1
 fi
 
-if [ "$docs_only" = "1" ]; then
-  echo "Documentation-only push, allowed direct to origin (see AGENTS.md)." >&2
-  exit 0
-fi
-
-echo "Direct pushes to origin bypass the quality gate." >&2
-echo "Use: git push no-mistakes <branch>   (see AGENTS.md)" >&2
-echo "Pushes touching only docs/, README, AGENTS or CLAUDE are allowed automatically;" >&2
-echo "this one also changes code. Override: git push --no-verify origin <branch>" >&2
-exit 1
+exit 0
