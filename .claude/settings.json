@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "c=$(jq -r '.tool_input.command // \"\"'); case \"$c\" in *no-mistakes*) exit 0 ;; esac; printf '%s' \"$c\" | grep -Eq 'git[[:space:]]+push' || exit 0; case \"$c\" in *--no-verify*origin*|*origin*--no-verify*) exit 0 ;; esac; jq -n '{hookSpecificOutput:{hookEventName:\"PreToolUse\",permissionDecision:\"deny\",permissionDecisionReason:\"Code pushes must go through the quality gate: git push no-mistakes <branch> (see AGENTS.md). Docs-only or notes-only changes may go direct: git push --no-verify origin <branch>.\"}}'; exit 0"
+            "command": "c=$(jq -r '.tool_input.command // \"\"'); case \"$c\" in *no-mistakes*) ;; *) printf '%s' \"$c\" | grep -Eq 'git[[:space:]]+push' && jq -n '{hookSpecificOutput:{hookEventName:\"PreToolUse\",permissionDecision:\"deny\",permissionDecisionReason:\"Direct pushes bypass the quality gate. Use: git push no-mistakes <branch> (see AGENTS.md). Bare git push also goes to origin, so it is blocked too.\"}}' ;; esac; exit 0"
           }
         ]
       }
