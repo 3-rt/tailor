@@ -16,6 +16,11 @@ from app.queue import get_redis
 
 
 @pytest.fixture(scope="session")
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture(scope="session")
 def test_engine():
     admin = create_engine(settings.database_url, isolation_level="AUTOCOMMIT")
     dbname = settings.test_database_url.rsplit("/", 1)[-1]
