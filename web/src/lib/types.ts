@@ -54,6 +54,13 @@ export type Memory = {
   created_at: string;
 };
 
+export type ProfileFact = {
+  key: string;
+  label: string;
+  value: string;
+  updated_at: string;
+};
+
 export type Edit = {
   id: string;
   before_text: string;

@@ -229,6 +229,31 @@ async def test_add_memory_embeds_and_stores_one_memory(mcp_server, session):
     assert memory.active is True
 
 
+@pytest.mark.anyio
+async def test_get_profile_facts_returns_curated_answers(mcp_server, session):
+    from app.models import ProfileFact
+
+    session.add(
+        ProfileFact(
+            key="work_authorization",
+            label="Work authorization",
+            value="US citizen",
+        )
+    )
+    session.commit()
+
+    async with Client(mcp_server) as client:
+        body = _structured(await client.call_tool("get_profile_facts", {}))
+
+    assert body["facts"] == [
+        {
+            "key": "work_authorization",
+            "label": "Work authorization",
+            "value": "US citizen",
+        }
+    ]
+
+
 INITIALIZE = {
     "jsonrpc": "2.0",
     "id": 1,

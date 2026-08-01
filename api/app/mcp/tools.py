@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.jobs import BOARD_STATUSES, queue_job, save_job
 from app.library.embedder import Embedder
-from app.models import Job, Memory
+from app.models import Job, Memory, ProfileFact
 from app.review import latest_drafts, latest_edit
 
 MemoryType = Literal["voice_rule", "fact", "preference"]
@@ -61,6 +61,16 @@ class StoredMemory(BaseModel):
     type: str
     scope: str
     content: str
+
+
+class ProfileFactOut(BaseModel):
+    key: str
+    label: str
+    value: str
+
+
+class ProfileFacts(BaseModel):
+    facts: list[ProfileFactOut] = Field(default_factory=list)
 
 
 def _job_or_raise(session: Session, job_id: str) -> Job:
@@ -202,4 +212,20 @@ def register_tools(
                 type=memory.type,
                 scope=memory.scope,
                 content=memory.content,
+            )
+
+    @server.tool()
+    def get_profile_facts() -> ProfileFacts:
+        """Read Basil's curated answers to standard application form fields.
+
+        Work authorization, sponsorship, salary expectation, links and EEO answers. These are stored
+        facts, never generated. Use them verbatim and never guess a value that is not listed.
+        """
+        with sessions() as session:
+            rows = session.scalars(select(ProfileFact).order_by(ProfileFact.label)).all()
+            return ProfileFacts(
+                facts=[
+                    ProfileFactOut(key=row.key, label=row.label, value=row.value)
+                    for row in rows
+                ]
             )

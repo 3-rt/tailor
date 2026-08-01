@@ -3,6 +3,7 @@ import type {
   Edit,
   JobSummary,
   Memory,
+  ProfileFact,
   ReviewPayload,
 } from "../src/lib/types";
 
@@ -45,6 +46,15 @@ export const MEMORIES: Memory[] = [
     content: "Prefer direct openings.",
     active: true,
     created_at: "2026-07-31T12:20:00Z",
+  },
+];
+
+export const PROFILE_FACTS: ProfileFact[] = [
+  {
+    key: "work_authorization",
+    label: "Work authorization",
+    value: "US citizen",
+    updated_at: "2026-07-31T00:00:00Z",
   },
 ];
 
@@ -246,6 +256,9 @@ export async function mockApi(page: Page) {
     }
     if (path === "/memories" && request.method() === "GET") {
       return json(route, memories);
+    }
+    if (path === "/profile-facts" && request.method() === "GET") {
+      return json(route, PROFILE_FACTS);
     }
     if (path.startsWith("/memories/") && request.method() === "DELETE") {
       const id = path.split("/")[2];

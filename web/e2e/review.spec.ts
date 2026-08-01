@@ -32,6 +32,15 @@ test("reviews the brief, resume plan, and evidence in one dossier", async ({
   );
 });
 
+test("shows curated standard form answers apart from generated drafts", async ({
+  page,
+}) => {
+  const answers = page.getByRole("region", { name: "Standard form answers" });
+  await expect(answers).toContainText("Never generated");
+  await expect(answers).toContainText("Work authorization");
+  await expect(answers).toContainText("US citizen");
+});
+
 test("edits the structured research brief without hiding its sources", async ({
   page,
 }) => {
