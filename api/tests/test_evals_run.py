@@ -124,7 +124,9 @@ def _voice(count=3):
     return [VoiceSample(question="q", answer="a") for _ in range(count)]
 
 
-def test_an_eval_database_alias_is_rejected_before_engine_creation(monkeypatch):
+def test_same_eval_database_name_is_rejected_across_host_aliases_before_engine_creation(
+    monkeypatch,
+):
     monkeypatch.setattr(
         settings,
         "database_url",
@@ -133,7 +135,7 @@ def test_an_eval_database_alias_is_rejected_before_engine_creation(monkeypatch):
     monkeypatch.setattr(
         settings,
         "evals_database_url",
-        "postgresql://eval:other@localhost:5432/tailor?application_name=evals",
+        "postgresql://eval:other@127.0.0.1:5432/tailor?application_name=evals",
     )
 
     def fail_if_called(*args, **kwargs):

@@ -23,8 +23,6 @@ from app.pipeline.deps import NodeDeps
 from app.pipeline.nodes.draft import RETRIEVAL_K, draft_node
 from app.pipeline.state import JobState
 
-DEFAULT_DATABASE_PORTS = {"postgresql": 5432}
-
 
 @dataclass(frozen=True)
 class CitedEvidence:
@@ -155,21 +153,20 @@ class EvalReport:
         }
 
 
-def _database_target(url: URL) -> tuple[str, str | None, int | None, str]:
+def _database_name(url: URL) -> str:
     database = url.database
     if not database:
         raise ValueError("database URL must include a database name")
-    backend = url.get_backend_name()
-    host = url.host.casefold() if url.host else None
-    port = url.port or DEFAULT_DATABASE_PORTS.get(backend)
-    return backend, host, port, database
+    return database
 
 
 def evals_engine() -> Engine:
     """Create and migrate the dedicated eval database, then return its engine."""
     live_url = make_url(settings.database_url)
     evals_url = make_url(settings.evals_database_url)
-    if _database_target(live_url) == _database_target(evals_url):
+    live_database_name = _database_name(live_url)
+    database_name = _database_name(evals_url)
+    if live_database_name == database_name:
         raise ValueError(
             "EVALS_DATABASE_URL must target a different database from DATABASE_URL"
         )
@@ -179,9 +176,6 @@ def evals_engine() -> Engine:
     from sqlalchemy import text
 
     admin = create_engine(settings.database_url, isolation_level="AUTOCOMMIT")
-    database_name = evals_url.database
-    if not database_name:
-        raise ValueError("EVALS_DATABASE_URL must include a database name")
     with admin.connect() as connection:
         exists = connection.execute(
             text("SELECT 1 FROM pg_database WHERE datname = :name"),
