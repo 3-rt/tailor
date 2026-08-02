@@ -14,7 +14,7 @@ uv run python -m app.evals.cli run --out evals/reports/latest.json
 uv run python -m app.evals.cli label --report evals/reports/latest.json --count 20
 ```
 
-The command prints one case at a time (the question, the answer, its citations, and the flagged claims) and asks for a score of 1 to 5 on each axis. It appends to this file and never overwrites it, so labelling can stop and resume.
+The command reads the gitignored local report and prints one case at a time: the question, posting requirements, generated answer, each citation's claim and full source evidence, and the unsupported-claim text. It asks for a score of 1 to 5 on each axis, appends to this file, and never overwrites it, so labelling can stop and resume. The metrics-only CI artifact intentionally lacks this private context and cannot be used for labelling.
 
 Aim for roughly 20 labelled cases, spread across companies and question types rather than the first 20 in the file.
 

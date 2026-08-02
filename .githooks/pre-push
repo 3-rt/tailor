@@ -32,7 +32,7 @@ done
 
 if [ -n "$protected" ]; then
   echo "Refusing to push straight to $protected." >&2
-  echo "Open a pull request from a working branch instead, and gate the day's work with:" >&2
+  echo "Open a pull request from a working branch instead, and run the quality gate per AGENTS.md:" >&2
   echo "  git push no-mistakes <branch>   (see AGENTS.md)" >&2
   echo "Override, if you really mean it: git push --no-verify origin <branch>" >&2
   exit 1
