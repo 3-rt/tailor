@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import create_engine
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -22,6 +22,8 @@ from app.models import Job
 from app.pipeline.deps import NodeDeps
 from app.pipeline.nodes.draft import RETRIEVAL_K, draft_node
 from app.pipeline.state import JobState
+
+DEFAULT_DATABASE_PORTS = {"postgresql": 5432}
 
 
 @dataclass(frozen=True)
@@ -153,21 +155,43 @@ class EvalReport:
         }
 
 
+def _database_target(url: URL) -> tuple[str, str | None, int | None, str]:
+    database = url.database
+    if not database:
+        raise ValueError("database URL must include a database name")
+    backend = url.get_backend_name()
+    host = url.host.casefold() if url.host else None
+    port = url.port or DEFAULT_DATABASE_PORTS.get(backend)
+    return backend, host, port, database
+
+
 def evals_engine() -> Engine:
     """Create and migrate the dedicated eval database, then return its engine."""
+    live_url = make_url(settings.database_url)
+    evals_url = make_url(settings.evals_database_url)
+    if _database_target(live_url) == _database_target(evals_url):
+        raise ValueError(
+            "EVALS_DATABASE_URL must target a different database from DATABASE_URL"
+        )
+
     from alembic import command
     from alembic.config import Config
     from sqlalchemy import text
 
     admin = create_engine(settings.database_url, isolation_level="AUTOCOMMIT")
-    database_name = settings.evals_database_url.rsplit("/", 1)[-1]
+    database_name = evals_url.database
+    if not database_name:
+        raise ValueError("EVALS_DATABASE_URL must include a database name")
     with admin.connect() as connection:
         exists = connection.execute(
             text("SELECT 1 FROM pg_database WHERE datname = :name"),
             {"name": database_name},
         ).scalar()
         if not exists:
-            connection.execute(text(f'CREATE DATABASE "{database_name}"'))
+            quoted_name = connection.dialect.identifier_preparer.quote(
+                database_name
+            )
+            connection.execute(text(f"CREATE DATABASE {quoted_name}"))
     admin.dispose()
 
     config = Config("alembic.ini")

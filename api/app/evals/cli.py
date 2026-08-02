@@ -24,7 +24,7 @@ from app.evals.corpus import (
 )
 from app.evals.gate import check
 from app.evals.judge import AXES
-from app.evals.retrieval import run_retrieval_eval
+from app.evals.retrieval import DEFAULT_MODES, run_retrieval_eval
 from app.evals.run import evals_engine, run_eval
 from app.library.embedder import get_embedder
 from app.models import Draft, Edit, LibraryEntry
@@ -42,11 +42,61 @@ PRIVATE_OUTCOME_FIELDS = (
     "cited_evidence",
     "unsupported_claims",
 )
+AXIS_METRIC_FIELDS = ("mean", "min", "max", "n")
+DETERMINISTIC_METRIC_FIELDS = (
+    "answers_with_unsupported_claims",
+    "answers_over_limit",
+    "mean_citations_per_answer",
+)
 
 
 def _write(output_path: Path, payload: dict) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(payload, indent=2) + "\n")
+
+
+def _ci_summary(report: dict) -> dict:
+    axes = {
+        axis: {
+            field: report["axes"][axis][field]
+            for field in AXIS_METRIC_FIELDS
+        }
+        for axis in AXES
+        if axis in report["axes"]
+    }
+    deterministic = {
+        field: report["deterministic"][field]
+        for field in DETERMINISTIC_METRIC_FIELDS
+    }
+    retrieval = report["retrieval"]
+    if retrieval is not None:
+        retrieval = {
+            "case_count": retrieval["case_count"],
+            "k": retrieval["k"],
+            "modes": {
+                mode: {
+                    "recall_at_5": retrieval["modes"][mode]["recall_at_5"]
+                }
+                for mode in DEFAULT_MODES
+                if mode in retrieval["modes"]
+            },
+            "delta": retrieval["delta"],
+        }
+    return {
+        "generated_at": report["generated_at"],
+        "model": report["model"],
+        "judge_model": report["judge_model"],
+        "evaluates": report["evaluates"],
+        "case_count": report["case_count"],
+        "failed_cases": report["failed_cases"],
+        "voice_corpus_size": report["voice_corpus_size"],
+        "axes": axes,
+        "skipped_axes": [
+            axis for axis in AXES if axis in report["skipped_axes"]
+        ],
+        "deterministic": deterministic,
+        "retrieval": retrieval,
+    }
 
 
 @cli.command("pack-secret")
@@ -421,13 +471,9 @@ def redact_cmd(
     report: Path = typer.Option(REPORTS / "latest.json", "--report"),
     out: Path = typer.Option(REPORTS / "summary.json", "--out"),
 ):
-    """Drop generated answers from the report uploaded by CI."""
-    blob = json.loads(report.read_text())
-    for outcome in blob.get("outcomes", []):
-        for field in PRIVATE_OUTCOME_FIELDS:
-            outcome.pop(field, None)
-    _write(out, blob)
-    typer.echo(f"redacted {report} -> {out}")
+    """Write the allowlisted aggregate metrics that CI may upload."""
+    _write(out, _ci_summary(json.loads(report.read_text())))
+    typer.echo(f"wrote metrics-only summary {report} -> {out}")
 
 
 @cli.command("baseline")

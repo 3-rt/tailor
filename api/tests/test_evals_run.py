@@ -1,15 +1,17 @@
 import json
 import pathlib
 
+import pytest
 from sqlalchemy import select
 
+from app.config import settings
 from app.evals.corpus import (
     EvalCase,
     VoiceSample,
     install_snapshot,
     load_snapshot,
 )
-from app.evals.run import run_eval
+from app.evals.run import evals_engine, run_eval
 from app.library.embedder import FakeEmbedder
 from app.models import Job
 from app.pipeline.state import Citation, DraftedAnswer
@@ -120,6 +122,30 @@ def _cases(count=2):
 
 def _voice(count=3):
     return [VoiceSample(question="q", answer="a") for _ in range(count)]
+
+
+def test_an_eval_database_alias_is_rejected_before_engine_creation(monkeypatch):
+    monkeypatch.setattr(
+        settings,
+        "database_url",
+        "postgresql+psycopg://live:secret@LOCALHOST/tailor?sslmode=disable",
+    )
+    monkeypatch.setattr(
+        settings,
+        "evals_database_url",
+        "postgresql://eval:other@localhost:5432/tailor?application_name=evals",
+    )
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("database engine creation must not be reached")
+
+    monkeypatch.setattr("app.evals.run.create_engine", fail_if_called)
+
+    with pytest.raises(
+        ValueError,
+        match="EVALS_DATABASE_URL must target a different database",
+    ):
+        evals_engine()
 
 
 def test_the_runner_produces_one_outcome_per_case(session, tmp_path):

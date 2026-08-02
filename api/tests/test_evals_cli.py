@@ -14,13 +14,60 @@ def test_help_exposes_the_eval_workflow_commands():
         assert command in result.stdout
 
 
-def test_redact_removes_generated_answers_from_the_upload(tmp_path):
+def test_redact_uploads_only_allowlisted_aggregate_metrics(tmp_path):
     report = tmp_path / "latest.json"
     summary = tmp_path / "summary.json"
     report.write_text(
         json.dumps(
             {
+                "generated_at": "2026-08-01T12:00:00+00:00",
+                "model": "claude-opus-5",
+                "judge_model": "claude-sonnet-5",
+                "evaluates": "draft stage only",
                 "case_count": 1,
+                "failed_cases": 1,
+                "voice_corpus_size": 1,
+                "axes": {
+                    "grounding": {
+                        "mean": 4.0,
+                        "min": 4,
+                        "max": 4,
+                        "n": 1,
+                        "rationale": "private aggregate rationale",
+                    },
+                    "private-axis": {
+                        "mean": 5.0,
+                        "min": 5,
+                        "max": 5,
+                        "n": 1,
+                    },
+                },
+                "skipped_axes": ["voice", "private skipped reason"],
+                "deterministic": {
+                    "answers_with_unsupported_claims": 1,
+                    "answers_over_limit": 0,
+                    "mean_citations_per_answer": 2.0,
+                    "error": "private deterministic error",
+                },
+                "retrieval": {
+                    "case_count": 1,
+                    "k": 5,
+                    "modes": {
+                        "hybrid": {
+                            "recall_at_5": 0.8,
+                            "per_case": {"private-case-id": 0.8},
+                        },
+                        "vector": {
+                            "recall_at_5": 0.7,
+                            "per_case": {"private-case-id": 0.7},
+                        },
+                        "private-mode": {
+                            "recall_at_5": 1.0,
+                        },
+                    },
+                    "delta": 0.1,
+                    "error": "private retrieval error",
+                },
                 "outcomes": [
                     {
                         "case_id": "c1",
@@ -36,9 +83,11 @@ def test_redact_removes_generated_answers_from_the_upload(tmp_path):
                             }
                         ],
                         "unsupported_claims": ["private unsupported claim"],
-                        "rationales": {"grounding": "supported"},
+                        "rationales": {"grounding": "private rationale"},
+                        "error": "private model error",
                     }
                 ],
+                "private_context": "private top-level context",
             }
         )
     )
@@ -49,16 +98,38 @@ def test_redact_removes_generated_answers_from_the_upload(tmp_path):
     )
 
     assert result.exit_code == 0
-    outcome = json.loads(summary.read_text())["outcomes"][0]
-    for private_field in (
-        "answer",
-        "question",
-        "requirements",
-        "cited_evidence",
-        "unsupported_claims",
-    ):
-        assert private_field not in outcome
-    assert outcome["rationales"] == {"grounding": "supported"}
+    assert json.loads(summary.read_text()) == {
+        "generated_at": "2026-08-01T12:00:00+00:00",
+        "model": "claude-opus-5",
+        "judge_model": "claude-sonnet-5",
+        "evaluates": "draft stage only",
+        "case_count": 1,
+        "failed_cases": 1,
+        "voice_corpus_size": 1,
+        "axes": {
+            "grounding": {
+                "mean": 4.0,
+                "min": 4,
+                "max": 4,
+                "n": 1,
+            }
+        },
+        "skipped_axes": ["voice"],
+        "deterministic": {
+            "answers_with_unsupported_claims": 1,
+            "answers_over_limit": 0,
+            "mean_citations_per_answer": 2.0,
+        },
+        "retrieval": {
+            "case_count": 1,
+            "k": 5,
+            "modes": {
+                "hybrid": {"recall_at_5": 0.8},
+                "vector": {"recall_at_5": 0.7},
+            },
+            "delta": 0.1,
+        },
+    }
 
 
 def test_label_count_means_cases_not_individual_axis_rows(tmp_path, monkeypatch):

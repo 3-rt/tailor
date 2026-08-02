@@ -35,7 +35,7 @@ Every production pipeline run, node, and model generation is wrapped in optional
 
 ## CI
 
-`.github/workflows/ci.yml` runs deterministic API tests and lint, web type checking, lint and build, and the fully mocked Playwright suite on every pull request and on pushes to `main`. `.github/workflows/evals.yml` runs the paid real-model eval on a daily schedule, by manual dispatch, and on pull requests that change generation, retrieval, corpus, baseline, or eval code. The paid workflow restores the private corpus from repository secrets, gates the result against the committed baseline, strips generated answers, and uploads only the redacted report even when the gate fails. Pull requests skip the paid job with a visible notice when those secrets are unavailable, while scheduled and manual runs fail so missing production configuration cannot go unnoticed.
+`.github/workflows/ci.yml` runs deterministic API tests and lint, web type checking, lint and build, and the fully mocked Playwright suite on every pull request and on pushes to `main`. `.github/workflows/evals.yml` runs the paid real-model eval on a daily schedule, by manual dispatch, and on pull requests that change generation, retrieval, corpus, baseline, or eval code. The paid workflow restores the private corpus from repository secrets, gates the result against the committed baseline, and uploads only an allowlisted aggregate metrics summary even when the gate fails. Pull requests skip the paid job with a visible notice when those secrets are unavailable, while scheduled and manual runs fail so missing production configuration cannot go unnoticed.
 
 ## MCP server
 

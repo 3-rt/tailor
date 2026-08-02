@@ -91,9 +91,9 @@ jobs:
         if: steps.configuration.outputs.enabled == 'true'
         working-directory: api
         run: uv run python -m app.evals.cli gate --report evals/reports/latest.json
-      # The full report embeds every generated answer, which is Basil's material rephrased. Only the
-      # aggregate numbers and the judge rationales leave the runner.
-      - name: Strip generated answers from the uploaded report
+      # The full report contains private labelling context and model-derived prose. Only an
+      # allowlisted aggregate metrics summary leaves the runner.
+      - name: Build the metrics-only uploaded report
         if: ${{ always() && hashFiles('api/evals/reports/latest.json') != '' }}
         working-directory: api
         run: uv run python -m app.evals.cli redact --report evals/reports/latest.json --out evals/reports/summary.json
