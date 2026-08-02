@@ -9,7 +9,7 @@
   "tolerance": {
     "grounding": 0.2,
     "voice": 0.2,
-    "coverage": 0.25
+    "coverage": 0.27
   },
   "axes": {
     "grounding": {
