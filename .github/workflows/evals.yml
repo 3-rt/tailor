@@ -47,35 +47,58 @@ jobs:
       VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
       FAKE_EMBEDDINGS: "0"
     steps:
+      # Pull requests from forks never receive Actions secrets, and a new repository may not have
+      # the paid eval secrets configured yet. Skip only that PR check; scheduled and manual runs
+      # still fail so a broken paid-eval setup cannot go unnoticed.
+      - name: Check eval configuration
+        id: configuration
+        env:
+          TAILOR_EVAL_CORPUS: ${{ secrets.TAILOR_EVAL_CORPUS }}
+        run: |
+          if [[ -n "$ANTHROPIC_API_KEY" && -n "$VOYAGE_API_KEY" && -n "$TAILOR_EVAL_CORPUS" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            echo "::notice::Paid evals skipped because the required repository secrets are unavailable for this pull request."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Paid evals require ANTHROPIC_API_KEY, VOYAGE_API_KEY, and TAILOR_EVAL_CORPUS repository secrets."
+            exit 1
+          fi
       - uses: actions/checkout@v5
+        if: steps.configuration.outputs.enabled == 'true'
       - uses: astral-sh/setup-uv@v7
+        if: steps.configuration.outputs.enabled == 'true'
         with:
           enable-cache: true
           working-directory: api
       - name: Install
+        if: steps.configuration.outputs.enabled == 'true'
         working-directory: api
         run: uv sync --locked
       # Basil's library and accepted answers are never committed. They arrive as one gzipped base64
       # secret, are written to the gitignored corpus paths, and never touch a log or an artifact.
       - name: Restore the eval corpus
+        if: steps.configuration.outputs.enabled == 'true'
         working-directory: api
         env:
           TAILOR_EVAL_CORPUS: ${{ secrets.TAILOR_EVAL_CORPUS }}
         run: uv run python -m app.evals.cli unpack-secret
       - name: Run the eval suite
+        if: steps.configuration.outputs.enabled == 'true'
         working-directory: api
         run: uv run python -m app.evals.cli run --out evals/reports/latest.json
       - name: Gate against the committed baseline
+        if: steps.configuration.outputs.enabled == 'true'
         working-directory: api
         run: uv run python -m app.evals.cli gate --report evals/reports/latest.json
       # The full report embeds every generated answer, which is Basil's material rephrased. Only the
       # aggregate numbers and the judge rationales leave the runner.
       - name: Strip generated answers from the uploaded report
-        if: always()
+        if: ${{ always() && hashFiles('api/evals/reports/latest.json') != '' }}
         working-directory: api
         run: uv run python -m app.evals.cli redact --report evals/reports/latest.json --out evals/reports/summary.json
       - uses: actions/upload-artifact@v5
-        if: always()
+        if: ${{ always() && hashFiles('api/evals/reports/summary.json') != '' }}
         with:
           name: eval-report
           path: api/evals/reports/summary.json
