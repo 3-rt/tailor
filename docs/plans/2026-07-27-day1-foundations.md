@@ -14,7 +14,7 @@ This is plan 1 of 7. Days 2-7 get their own plans, each written after the previo
 
 - Never use the em dash in any authored file; use a plain dash. Keep Markdown prose paragraphs on one physical line.
 - Never invent facts about Basil's experience; source of truth is ~/Documents/Resumes/content/master.md.
-- Commit locally after every task; NEVER `git push` to origin (a pre-push hook blocks it). The once-daily gated push (`git push no-mistakes main`) happens only when Basil says the day is done.
+- Commit locally after every task. Branch-push and quality-gate mechanics are owned by `AGENTS.md`; follow its current rules at close-out.
 - No commit co-author lines.
 - Single user, no auth, one Postgres database for app data and vectors (pgvector). Stack is fixed by the spec: FastAPI backend, Next.js + TS + Tailwind + shadcn frontend.
 - Auto-ingested GitHub entries are verified=false and must never be citable until Basil verifies them; master.md entries are verified=true by definition.
@@ -1394,4 +1394,4 @@ git commit -m "feat: library CLI with verification gate, web scaffold, compose w
 
 ## Done means
 
-All tasks committed locally; `docker compose up` brings up postgres, redis, api, web; master.md and one GitHub repo are imported; `GET /library/search` returns sensible hybrid results; unverified GitHub entries are visible and verifiable via CLI. Day 1 of the spec (section 7) is complete. Do not push; Basil triggers the once-daily `git push no-mistakes main` when he calls the day done.
+All tasks committed locally; `docker compose up` brings up postgres, redis, api, web; master.md and one GitHub repo are imported; `GET /library/search` returns sensible hybrid results; unverified GitHub entries are visible and verifiable via CLI. Day 1 of the spec (section 7) is complete. Follow the current branch-push and quality-gate rules in `AGENTS.md`.

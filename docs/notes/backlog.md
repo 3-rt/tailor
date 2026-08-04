@@ -20,6 +20,14 @@ Fix: check the repo endpoint first and raise if the repo itself is unreachable, 
 
 `api/app/tailor/template.tex` is a vendored copy of Basil's resume and holds his real phone number and email. The repo is private, so this is fine today. Parameterize the header before the repo is ever made public or handed to anyone outside the project.
 
+## Private eval corpus secret needs refreshing after library imports
+
+`api/evals/corpus/library_snapshot.jsonl` and `voice_samples.jsonl` hold Basil's resume material, phone number, personal email, and real application answers, so they are gitignored and CI receives them only through the `TAILOR_EVAL_CORPUS` repository secret. The maintenance consequence is that the secret becomes stale whenever `master.md` is re-imported or accepted answers change. Refresh the local exports, run `cd api && uv run python -m app.evals.cli pack-secret`, and replace the repository secret. The separate `api/app/tailor/template.tex` contact-details item remains open.
+
+## past_answers was never built
+
+Spec section 4 names a `past_answers` table as the voice corpus, but Day 4 built `edits` instead and accepted answers currently live in `edits.after_text`. The voice eval exports from there. Any work that needs accepted answers not created through an edit, such as importing `content/past-applications.md`, forces a real accepted-answer source into scope.
+
 ## Mount-time fetch trips react-hooks/set-state-in-effect (lint suppression)
 
 `pipeline-board.tsx` and `job-review.tsx` each carry one `eslint-disable-next-line react-hooks/set-state-in-effect` on their initial `void load()`. Every setState inside `load` runs after an await, but the rule cannot see through the async boundary. Both are polling clients, so they cannot move to a server component. Remove the suppressions if React or Next ships a data-loading primitive that fits a polling client.

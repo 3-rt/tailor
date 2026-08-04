@@ -40,7 +40,7 @@ This is a plan, not authorization to implement. Once Basil approves it, create `
 - Do not run `ruff format`; the repository has not adopted it.
 - Do not manually edit `CHANGELOG.md` or any generated file.
 - Commit after every task. Do not add an agent co-author.
-- Do not push mid-day. Run the no-mistakes gate once after every Day 4 task and real end-to-end check passes; never push directly to origin.
+- Follow the branch-push and quality-gate rules in `AGENTS.md` after every Day 4 task and real end-to-end check passes.
 
 ## File map
 
@@ -5936,9 +5936,9 @@ git status --short
 
 If `docs/notes/backlog.md` did not change, omit it from `git add`. Expected: `git status --short` is empty.
 
-- [x] **Step 10: Run the once-daily no-mistakes gate**
+- [x] **Step 10: Run the no-mistakes gate**
 
-Invoke the `no-mistakes` skill once for `day4-dashboard-review`. It must perform review, tests, lint, documentation checks, gated push, PR creation, and CI. Do not hand-roll `git push no-mistakes`, do not run the gate a second time, and never push directly to origin.
+Invoke the `no-mistakes` skill for `day4-dashboard-review` according to the current gate and branch-push rules in `AGENTS.md`. It must perform review, tests, lint, documentation checks, gated push, PR creation, and CI. Do not hand-roll `git push no-mistakes`.
 
 If the gate reports a real issue, fix it on the Day 4 branch, rerun the narrow check plus the full relevant suite, commit with a `no-mistakes(...)` prefix, and continue the same gate workflow. If a finding is genuinely wrong or out of scope, record the exact finding and reasoning in `docs/notes/day4-blockers.md` for Basil rather than bypassing it.
 

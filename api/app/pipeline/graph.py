@@ -12,6 +12,7 @@ from app.pipeline.nodes.ingest import ingest_node
 from app.pipeline.nodes.research import research_node
 from app.pipeline.nodes.tailor import tailor_node
 from app.pipeline.state import JobState
+from app.tracing import trace_node, trace_run
 
 # Ordered because a resume walks this list and skips whatever the checkpoint already satisfies.
 NODES = [
@@ -51,21 +52,27 @@ def _execute_node(
 
     runner = RUNNERS[name]
     started = time.monotonic()
-    try:
-        state, usage = runner(state, deps)
-    except Exception as exc:
-        job.run_status = "failed"
-        job.current_stage = name
-        record_event(
-            session,
-            job.id,
-            "run.failed",
-            node=name,
-            data={"error": str(exc)},
-            duration_ms=int((time.monotonic() - started) * 1000),
+    with trace_node(name) as span:
+        try:
+            state, usage = runner(state, deps)
+        except Exception as exc:
+            span.finish(None, str(exc))
+            job.run_status = "failed"
+            job.current_stage = name
+            record_event(
+                session,
+                job.id,
+                "run.failed",
+                node=name,
+                data={"error": str(exc)},
+                duration_ms=int((time.monotonic() - started) * 1000),
+            )
+            session.commit()
+            raise
+        span.finish(
+            usage,
+            state.error if state.failed_node is not None else None,
         )
-        session.commit()
-        raise
     duration_ms = int((time.monotonic() - started) * 1000)
 
     if state.failed_node is not None:
@@ -163,8 +170,18 @@ def run_pipeline(session: Session, job: Job, deps: NodeDeps) -> JobState:
     record_event(session, job.id, "run.started", data={"source_kind": job.source_kind})
     session.commit()
 
-    result = build_graph(session, job, deps).invoke(state)
-    state = JobState.model_validate(result)
+    with trace_run(str(job.id), job.source_kind) as run_span:
+        try:
+            result = build_graph(session, job, deps).invoke(state)
+            state = JobState.model_validate(result)
+        except Exception as exc:
+            run_span.finish(None, str(exc))
+            raise
+        run_span.finish(
+            None,
+            state.error if state.failed_node is not None else None,
+        )
+
     if state.failed_node is not None:
         return state
 

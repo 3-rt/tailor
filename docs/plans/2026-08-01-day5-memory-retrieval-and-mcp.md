@@ -19,7 +19,7 @@ Every task's requirements implicitly include this section.
 - The verified-only grounding boundary holds: every generation path calls `search_library(..., verified_only=True)`. Memories are instructions, never evidence. A memory must never become a citation and must never license a claim the library does not support.
 - `jobs.status` is durable application-board state only. Worker ownership lives in `run_status` and `current_stage`. Do not conflate them.
 - Generated artifacts are immutable numbered versions. Never mutate a stored `drafts` or `resume_versions` row in place; re-running a stage appends a new version.
-- Commit locally as often as you like during the day. Do not push mid-day. Gate once at the end of the day with `git push no-mistakes <branch>`. Never push straight to origin.
+- Commit locally as often as you like. Branch-push and quality-gate mechanics are owned by `AGENTS.md`; follow its current rules.
 - Python must stay Ruff clean: `cd api && uv run ruff check`.
 - Web must stay clean: `cd web && npx eslint . && npx tsc --noEmit && npm run build`.
 - Baseline at the start of this plan: 290 backend tests pass, 12 Playwright cases pass, migrations at `0007`.
@@ -2367,7 +2367,7 @@ git commit -m "fix: show that the application board scrolls sideways"
 
 ---
 
-### Task 11: Full-stack verification, documentation, and the daily gate
+### Task 11: Full-stack verification, documentation, and the gate
 
 Nothing in this task is optional. The loop is only closed once a real memory demonstrably changes a real generated answer.
 
@@ -2428,7 +2428,7 @@ In `docs/notes/backlog.md`, add an entry for `resume_variants` explaining that i
 
 Create `docs/notes/day6-startup.md` following the shape of `day5-startup.md`: what merged, where things stand, real verification numbers from Step 2 and Step 4, what is configured, Day 6 scope from the spec (eval harness, judge plus calibration against hand labels, retrieval eval, CI gate, Langfuse tracing, test hardening), what stays out of scope, and Basil's action items.
 
-- [ ] **Step 6: Commit and run the daily gate**
+- [ ] **Step 6: Commit and run the gate**
 
 ```bash
 git add README.md docs/notes
@@ -2436,7 +2436,7 @@ git commit -m "docs: record the Day 5 verification and Day 6 handoff"
 git push no-mistakes day5-memory-retrieval-and-mcp
 ```
 
-One gated push covers the whole day's diff. If the gate reports findings, fix them or surface them to Basil. Do not bypass the gate to avoid a finding.
+Run the gate according to `AGENTS.md`. If it reports findings, fix them or surface them to Basil. Do not bypass the gate to avoid a finding.
 
 - [ ] **Step 7: Open the pull request**
 

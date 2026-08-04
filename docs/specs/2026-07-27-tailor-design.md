@@ -62,7 +62,7 @@ Scrape blocked: paste-text path. LLM call fails: worker retry with backoff, stag
 
 ## 6. Testing
 
-pytest on the backend: unit (chunking, retrieval ranking, memory extraction) and integration (full pipeline against fixture JDs with mocked LLM responses; fixtures include a no-questions posting and a strict word-limit question). Light Playwright pass on the dashboard. The eval suite is separate from tests: tests check the machinery, evals check the intelligence. Day-to-day code quality additionally goes through the no-mistakes push gate: once-daily gated push per AGENTS.md, with tests and evals in CI.
+pytest on the backend: unit (chunking, retrieval ranking, memory extraction) and integration (full pipeline against fixture JDs with mocked LLM responses; fixtures include a no-questions posting and a strict word-limit question). Light Playwright pass on the dashboard. The eval suite is separate from tests: tests check the machinery, evals check the intelligence. Day-to-day code quality additionally goes through the no-mistakes push gate defined in `AGENTS.md`, with tests and evals in CI.
 
 ## 7. Week plan (8h/day, agent-built)
 

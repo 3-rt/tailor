@@ -44,7 +44,7 @@ Basil's instruction, 2026-07-29: execute this plan **inline in a single session,
 8. **Keep prose short.** At most two sentences to the user per completed task. No narration between steps, no restating the plan back.
 9. **Tick the checkbox** (`- [ ]` to `- [x]`) as you finish each step, and include the plan file in that task's commit. This is the resume mechanism, so do not skip it.
 10. **Commit at every task boundary**, using the commit command written in the task. Never leave a task half-committed.
-11. **Do not push to origin.** One gated push at the end of the day (see Day 2 close-out).
+11. **Follow the branch-push and quality-gate rules in `AGENTS.md`.** See the Day 2 close-out.
 
 ### If you are resuming a compacted or fresh session
 
@@ -2426,8 +2426,7 @@ Do this once all ten tasks are ticked. It is the last thing you do today.
 - [x] **Run the no-mistakes gate.** Invoke the `no-mistakes` skill via the Skill tool (equivalently `/no-mistakes`). Do not hand-roll this as a bare `git push no-mistakes day2-pipeline` - the skill runs the full pipeline: AI code review, tests, lint, docs, the push, the PR, and CI. Let it finish.
 
   Rules from AGENTS.md that apply here, and are not negotiable:
-  - **Gate exactly once for the day.** One review run covers the whole day's diff. Do not run it per task, and do not re-run it to see if a finding "went away."
-  - **Never push straight to origin.** The committed `.githooks/pre-push` hook blocks it for any agent or human.
+  - **Follow the gate frequency in `AGENTS.md`.** Do not run it per task or re-run it to see if a finding "went away."
   - **If the gate reports findings, fix them.** Never bypass the gate to avoid a finding, and never use `--no-verify` to get around one. Commit each fix on `day2-pipeline` with a `no-mistakes(...)` prefix, matching how Day 1's five fix commits were labelled.
   - If a finding is genuinely wrong or genuinely out of scope for Day 2, do not silently ignore it: write it into `docs/notes/day2-blockers.md` with your reasoning so Basil can rule on it.
 

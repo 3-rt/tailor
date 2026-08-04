@@ -1,5 +1,13 @@
+import uuid
+
+import pytest
+from langfuse import Langfuse
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+    InMemorySpanExporter,
+)
 from sqlalchemy import select
 
+from app import tracing
 from app.models import Event, Job
 from app.pipeline import graph as graph_module
 from app.pipeline.deps import NodeDeps
@@ -126,6 +134,71 @@ def test_run_pipeline_emits_an_event_stream(session, monkeypatch):
     finished = [e for e in events if e.type == "node.finished"]
     assert all(e.duration_ms is not None for e in finished), "latency per node must be recorded"
     assert finished[1].input_tokens == 2, "token usage must be attributed to the node that spent it"
+
+
+def test_run_pipeline_emits_a_run_span_with_one_child_per_node(
+    session,
+    monkeypatch,
+):
+    exporter = InMemorySpanExporter()
+    client = Langfuse(
+        public_key=f"pk-lf-graph-{uuid.uuid4()}",
+        secret_key="sk-lf-test",
+        span_exporter=exporter,
+        tracing_enabled=True,
+    )
+    tracing.reset_tracing()
+    tracing.configure_tracing(client=client)
+    try:
+        _patch_nodes(monkeypatch)
+        job = _job(session)
+
+        run_pipeline(session, job, NodeDeps(llm=object()))
+        tracing.flush_tracing()
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert names == [
+            "node.ingest",
+            "node.research",
+            "node.tailor",
+            "node.draft",
+            "pipeline.run",
+        ]
+    finally:
+        client.shutdown()
+        tracing.reset_tracing()
+
+
+def test_an_unexpected_node_error_is_visible_in_the_trace(session, monkeypatch):
+    def boom(state, dependencies):
+        raise RuntimeError("model unavailable")
+
+    exporter = InMemorySpanExporter()
+    client = Langfuse(
+        public_key=f"pk-lf-error-{uuid.uuid4()}",
+        secret_key="sk-lf-test",
+        span_exporter=exporter,
+        tracing_enabled=True,
+    )
+    tracing.reset_tracing()
+    tracing.configure_tracing(client=client)
+    try:
+        _patch_nodes(monkeypatch, research=boom)
+        job = _job(session)
+
+        with pytest.raises(RuntimeError, match="model unavailable"):
+            run_pipeline(session, job, NodeDeps(llm=object()))
+        tracing.flush_tracing()
+
+        errors = {
+            span.name: span.attributes.get("langfuse.observation.level")
+            for span in exporter.get_finished_spans()
+        }
+        assert errors["node.research"] == "ERROR"
+        assert errors["pipeline.run"] == "ERROR"
+    finally:
+        client.shutdown()
+        tracing.reset_tracing()
 
 
 def test_run_pipeline_checkpoints_after_every_node(session, monkeypatch):

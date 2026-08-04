@@ -1,0 +1,77 @@
+{
+  "generated_at": "2026-08-01T21:14:04.183538+00:00",
+  "model": "claude-opus-5",
+  "judge_model": "claude-sonnet-5",
+  "evaluates": "draft stage only",
+  "case_count": 30,
+  "failed_cases": 0,
+  "voice_corpus_size": 1,
+  "tolerance": {
+    "grounding": 0.2,
+    "voice": 0.2,
+    "coverage": 0.27
+  },
+  "axes": {
+    "grounding": {
+      "mean": 4.9,
+      "min": 4,
+      "max": 5,
+      "n": 30
+    },
+    "coverage": {
+      "mean": 3.3666666666666667,
+      "min": 1,
+      "max": 5,
+      "n": 30
+    }
+  },
+  "skipped_axes": [
+    "voice"
+  ],
+  "deterministic": {
+    "answers_with_unsupported_claims": 6,
+    "answers_over_limit": 1,
+    "mean_citations_per_answer": 7.8
+  },
+  "retrieval": {
+    "case_count": 12,
+    "k": 5,
+    "modes": {
+      "hybrid": {
+        "recall_at_5": 0.9583333333333334,
+        "per_case": {
+          "r01-langgraph": 1.0,
+          "r02-rag": 0.5,
+          "r03-ml-chemistry": 1.0,
+          "r04-security": 1.0,
+          "r05-internship": 1.0,
+          "r06-browser-automation": 1.0,
+          "r07-hackathon": 1.0,
+          "r08-outside-work": 1.0,
+          "r09-education": 1.0,
+          "r10-languages": 1.0,
+          "r11-networking": 1.0,
+          "r12-biotech": 1.0
+        }
+      },
+      "vector": {
+        "recall_at_5": 0.9583333333333334,
+        "per_case": {
+          "r01-langgraph": 1.0,
+          "r02-rag": 0.5,
+          "r03-ml-chemistry": 1.0,
+          "r04-security": 1.0,
+          "r05-internship": 1.0,
+          "r06-browser-automation": 1.0,
+          "r07-hackathon": 1.0,
+          "r08-outside-work": 1.0,
+          "r09-education": 1.0,
+          "r10-languages": 1.0,
+          "r11-networking": 1.0,
+          "r12-biotech": 1.0
+        }
+      }
+    },
+    "delta": 0.0
+  }
+}

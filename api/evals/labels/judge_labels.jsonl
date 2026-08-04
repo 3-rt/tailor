@@ -1,0 +1,1 @@
+// Basil's hand labels. One JSON object per line: {"case_id": "...", "axis": "grounding|voice|coverage", "score": 1-5, "note": ""}

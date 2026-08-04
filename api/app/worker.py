@@ -11,12 +11,15 @@ from app.queue import (
     recover_orphans,
     recover_pending,
 )
+from app.tracing import configure_tracing, flush_tracing, tracing_enabled
 
 log = logging.getLogger("tailor.worker")
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    configure_tracing()
+    log.info("tracing %s", "enabled" if tracing_enabled() else "disabled")
     redis_client = get_redis()
     llm_client = get_client()
     embedder = get_embedder()
@@ -40,8 +43,10 @@ def main() -> None:
                 worked = process_one(session, redis_client, llm_client, embedder)
             if not worked:
                 continue
+            flush_tracing()
         except Exception:
             log.exception("run failed")
+            flush_tracing()
             time.sleep(1)
 
 

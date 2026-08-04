@@ -1,5 +1,9 @@
 # Day 6 startup and handoff
 
+## The Day 6 plan
+
+The approved eleven-task plan at `docs/plans/2026-08-02-day6-evals-tracing-and-ci.md` has been executed on `day6-evals-tracing-and-ci`. Its completion state, measured results, remaining paid checks, and Basil's action items are owned by `docs/notes/day7-startup.md`.
+
 **Day 5 delivery:** Day 5 is merged through [PR #5](https://github.com/3-rt/tailor/pull/5) as `36998b1` on 2026-08-01. It added scope-filtered memory retrieval to the tailor and draft stages, immutable applied-memory attribution in the review dossier, the streamable HTTP MCP server and its five tools, the profile-facts store and review panel, and the remaining board overflow affordance. The implementation and final-review fix wave completed on `day5-memory-retrieval-and-mcp`, and the no-mistakes gate reached `checks-passed` before merge.
 
 ## Where things stand
