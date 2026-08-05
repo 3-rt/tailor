@@ -95,9 +95,15 @@ git check-ignore -v api/evals/reports/second.json
 
 Expected: `.gitignore` matches the copied report. `git status --short` must not show it.
 
-- [ ] **Step 3: Pause for AWS identity setup**
+- [ ] **Step 3: Pause for AWS account creation and identity setup**
 
-AWS CLI is currently absent and no identity is configured. Basil installs AWS CLI v2 from the official AWS package and authenticates interactively with short-lived credentials. The agent then verifies without printing the account number:
+**There is no AWS account yet.** This step therefore starts earlier than originally written, and it is the first thing to begin on Day 7 because account activation is the one delay nobody here controls.
+
+Basil creates the account at `aws.amazon.com`: personal account type, credit card for verification, Basic (free) support plan, MFA enabled on the root user. Creation takes roughly ten minutes; **activation can take minutes or several hours** while AWS verifies the card, and it sits ahead of the certificate DNS wait in Step 4. Start it before Task 2 and let it run in the background.
+
+Read the free-tier and plan terms during signup rather than assuming them; AWS revised its new-account free tier in 2025 and offers signup credits plus a plan choice. Prefer a paid plan with the budget alert from Step 6 over any free plan that restricts or closes the account when credits are exhausted, because a mid-demo cutoff is worse than a small bill. Any AWS signup credit is separate from the Anthropic model-provider credit.
+
+Once the account is live, Basil installs AWS CLI v2 from the official AWS package and authenticates interactively with short-lived credentials, preferring IAM Identity Center over a long-lived IAM access key given that this deployment holds provider secrets. If an access key is used instead, delete it at teardown. The agent then verifies without printing the account number:
 
 ```bash
 aws --version
