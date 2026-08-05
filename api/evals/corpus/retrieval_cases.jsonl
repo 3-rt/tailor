@@ -1,4 +1,4 @@
-{"case_id": "r01-langgraph", "query": "experience building agentic workflows with LangGraph", "relevant_refs": ["master.md#backlog-notes-langgraph-langchain", "master.md#projects-lattice", "master.md#projects-agent-garden"]}
+{"case_id": "r01-langgraph", "query": "experience building agentic workflows with LangGraph", "relevant_refs": ["master.md#backlog-notes-langgraph-langchain", "master.md#projects-lattice"]}
 {"case_id": "r02-rag", "query": "retrieval augmented generation, vector search and hybrid ranking", "relevant_refs": ["master.md#projects-lattice", "master.md#skills"]}
 {"case_id": "r03-ml-chemistry", "query": "machine learning applied to chemistry or materials science", "relevant_refs": ["master.md#projects-solpredict"]}
 {"case_id": "r04-security", "query": "database activity monitoring and security governance work", "relevant_refs": ["master.md#experience-database-activity-monitoring-governance-analyst"]}
