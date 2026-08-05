@@ -880,7 +880,9 @@ If CloudFormation rolls back, inspect stack events and CloudWatch logs, fix the 
 
 - [ ] **Step 4: Seed the private library**
 
-Read the bootstrap stack's `SeedBucketName` output into `TAILOR_SEED_BUCKET`, upload `~/Documents/Resumes/content/master.md` to that encrypted bucket, run an API-image one-off Fargate task with command `python -m app.cli import-master-s3 --bucket "$TAILOR_SEED_BUCKET" --key master.md`, and verify the task exits 0 with a non-zero import count. Run `python -m app.cli import-github --repo 3-rt/lattice` and `3-rt/solpredict` as separate one-off tasks; leave every GitHub row unverified. Delete the S3 object immediately and verify the bucket is empty.
+Read the bootstrap stack's `SeedBucketName` output into `TAILOR_SEED_BUCKET`, upload `~/Documents/Resumes/content/master-tailor.md` to that encrypted bucket **under the object key `master.md`**, run an API-image one-off Fargate task with command `python -m app.cli import-master-s3 --bucket "$TAILOR_SEED_BUCKET" --key master.md`, and verify the task exits 0 with a non-zero import count.
+
+The local source file is `master-tailor.md`, a Tailor-only trimmed copy; Basil's real `master.md` stays untouched as his source of truth. Keep the object key `master.md`, because `source_prefix` is the hardcoded literal `"master.md"` in `importer.py:67` and every `source_ref` is therefore `master.md#...` regardless of the filename on disk. Do not "fix" the key to match the filename: that would rewrite every `source_ref`, orphan existing draft citations, and break the labelled retrieval cases. Run `python -m app.cli import-github --repo 3-rt/lattice` and `3-rt/solpredict` as separate one-off tasks; leave every GitHub row unverified. Delete the S3 object immediately and verify the bucket is empty.
 
 - [ ] **Step 5: Complete the real deployment smoke**
 
