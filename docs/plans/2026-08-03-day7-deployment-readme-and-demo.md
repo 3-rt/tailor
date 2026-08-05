@@ -158,7 +158,9 @@ Basil's labelling is the only step gated on his hands rather than the agent's, s
 - Consumes: the real local Compose database, Day 6's private `second.json`, the interactive `label` command, and the existing corpus export commands.
 - Produces: three accepted answers, roughly 20 human-labelled outcomes against `second.json`, and a private calibration report whose aggregate values may be copied into README without copying private context.
 
-**Deliberately excluded.** No fresh paid eval runs, no `day7.json`, no `day7-repeat.json`, no `consistency-day7.json`, and no baseline rewrite. The voice axis stays unscored: the two accepted edits bring the corpus to three samples, but scoring voice would cost two paid 30-case runs and would move the labelling target to `day7.json`, putting Basil's labelling behind the day's most expensive step. `api/evals/baselines/current.json` is not modified.
+**Deliberately excluded.** No *local* paid eval runs, no `day7.json`, no `day7-repeat.json`, no `consistency-day7.json`, and no baseline rewrite. Labelling stays on `second.json` so it never queues behind a paid run, and `api/evals/baselines/current.json` is not modified.
+
+**Voice is scored once, as a side effect, not skipped.** `MIN_VOICE_SAMPLES = 3` in `api/app/evals/judge.py:13`, so once Basil's two accepted edits bring the corpus to three samples, the pull request's paid run in Task 9 scores the voice axis automatically. That is a free measurement from a run already budgeted. It is a **single-run number with no repeat**, so there is no measured voice tolerance, the committed baseline cannot gate it (`check` iterates only the baseline's own axes, which are grounding and coverage), and the judge is not calibrated against human labels on it. README must present it exactly that way: measured once, uncalibrated, ungated. Do not describe voice as skipped, and do not describe it as calibrated.
 
 - [ ] **Step 1: Have Basil add two meaningful accepted edits**
 
