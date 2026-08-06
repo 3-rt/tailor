@@ -37,3 +37,16 @@ test("renders the application workbench shell", async ({ page }) => {
   expect(paper.token).toBe(paper.approved);
   expect(paper.background).toBe(paper.approved);
 });
+
+// The ALB target group decides whether a web task stays in service based on this route alone, so it
+// has to answer without the API, the database, or Redis being reachable. No mockApi call here on
+// purpose: if this ever starts depending on a fetch, the test fails rather than the deployment.
+test("serves a dependency-free liveness response for the load balancer", async ({
+  request,
+}) => {
+  const response = await request.get("/health");
+
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toEqual({ status: "ok" });
+  expect(response.headers()["cache-control"]).toBe("no-store");
+});
