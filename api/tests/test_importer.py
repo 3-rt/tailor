@@ -44,3 +44,34 @@ def test_removed_sections_are_deleted(session, tmp_path):
     rows = session.execute(select(LibraryEntry)).scalars().all()
     assert [r.title for r in rows] == ["Lattice"]
     assert stats.deleted == 1
+
+
+def test_import_master_text_produces_the_same_refs_as_the_path_import(session):
+    """The S3 path and the local path must be the same verified import boundary, not two."""
+    from app.library.importer import import_master_text
+
+    text = FIXTURE.read_text()
+
+    from_path = import_master(session, FakeEmbedder(), FIXTURE)
+    refs_from_path = {
+        e.source_ref for e in session.scalars(select(LibraryEntry)).all()
+    }
+    verified_from_path = {
+        e.source_ref for e in session.scalars(select(LibraryEntry)).all() if e.verified
+    }
+
+    from_text = import_master_text(session, FakeEmbedder(), text)
+    refs_from_text = {
+        e.source_ref for e in session.scalars(select(LibraryEntry)).all()
+    }
+    verified_from_text = {
+        e.source_ref for e in session.scalars(select(LibraryEntry)).all() if e.verified
+    }
+
+    assert from_text.imported == from_path.imported
+    assert refs_from_text == refs_from_path
+    assert verified_from_text == verified_from_path
+    # Refs stay prefixed with the literal "master.md" whatever the text's origin, which is what
+    # keeps a deployed S3 import from rewriting every reference the labels and citations point at.
+    assert refs_from_text
+    assert all(ref.startswith("master.md#") for ref in refs_from_text)

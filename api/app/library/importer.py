@@ -63,6 +63,23 @@ def sync_chunks(
     return ImportStats(imported=len(chunks), deleted=result.rowcount)
 
 
+def import_master_text(session: Session, embedder: Embedder, text: str) -> ImportStats:
+    """The single verified import boundary, shared by the local path and the S3 object.
+
+    `source_prefix` is the literal "master.md" regardless of where the text came from, so every
+    `source_ref` stays stable across a local import and a deployed one. Changing it would rewrite
+    every reference, orphan existing draft citations, and break the labelled retrieval cases.
+    """
+    chunks = chunk_markdown(text, source_prefix="master.md")
+    return sync_chunks(
+        session,
+        embedder,
+        chunks,
+        source="master_md",
+        verified=True,
+        ref_prefix="master.md#",
+    )
+
+
 def import_master(session: Session, embedder: Embedder, path: Path) -> ImportStats:
-    chunks = chunk_markdown(path.read_text(), source_prefix="master.md")
-    return sync_chunks(session, embedder, chunks, source="master_md", verified=True, ref_prefix="master.md#")
+    return import_master_text(session, embedder, path.read_text())

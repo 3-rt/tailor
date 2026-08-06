@@ -17,6 +17,7 @@ dependencies = [
   "redis>=5.0",
   "mcp>=2.0",
   "langfuse>=4.14.2",
+  "boto3>=1.42",
 ]
 
 [dependency-groups]

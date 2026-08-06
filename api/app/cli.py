@@ -8,6 +8,8 @@ from app.db import SessionLocal
 from app.library.embedder import get_embedder
 from app.library.github import import_github as import_github_fn
 from app.library.importer import import_master as import_master_fn
+from app.library.importer import import_master_text
+from app.library.s3 import read_utf8_object
 from app.library.search import search_library
 from app.models import LibraryEntry
 
@@ -19,6 +21,24 @@ def import_master(path: Path = typer.Option(..., "--path")):
     """Import the verified experience library from master.md."""
     with SessionLocal() as session:
         stats = import_master_fn(session, get_embedder(), path)
+    typer.echo(f"imported {stats.imported}, deleted {stats.deleted}")
+
+
+@cli.command("import-master-s3")
+def import_master_s3(
+    bucket: str = typer.Option(..., "--bucket"),
+    key: str = typer.Option(..., "--key"),
+):
+    """Import the verified experience library from one private S3 object.
+
+    The deployed path. Bucket and key are operational identifiers and safe to echo; the object's
+    content never is, so only counts are printed.
+    """
+    import boto3
+
+    text = read_utf8_object(boto3.client("s3"), bucket, key)
+    with SessionLocal() as session:
+        stats = import_master_text(session, get_embedder(), text)
     typer.echo(f"imported {stats.imported}, deleted {stats.deleted}")
 
 
