@@ -1,8 +1,19 @@
 from pydantic_settings import BaseSettings
+from sqlalchemy import URL
 
 
 class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://tailor:tailor@localhost:5432/tailor"
+    # ECS supplies connection details as discrete values instead of one URL, because the password
+    # arrives straight from the RDS managed secret and string-concatenating it into a URL would
+    # corrupt any generated password containing `@`, `:` or `/`. Empty host means "run locally and
+    # use database_url".
+    database_host: str = ""
+    database_port: int = 5432
+    database_name: str = "tailor"
+    database_user: str = "tailor"
+    database_password: str = ""
+    database_sslmode: str = ""
     test_database_url: str = "postgresql+psycopg://tailor:tailor@localhost:5432/tailor_test"
     # Evals load a committed library snapshot, so they get their own database rather than mutating
     # the development library or racing the test database.
@@ -32,8 +43,45 @@ class Settings(BaseSettings):
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_host: str = "https://us.cloud.langfuse.com"
+    # DNS-rebinding protection stays on, so every Host and Origin the MCP endpoint should answer has
+    # to be named. Comma-separated because ECS passes environment values as flat strings.
+    mcp_allowed_hosts: str = "127.0.0.1:*,localhost:*"
+    mcp_allowed_origins: str = "http://127.0.0.1:*,http://localhost:*"
 
     model_config = {"env_file": "../.env", "extra": "ignore"}
+
+    @property
+    def resolved_database_url(self) -> str | URL:
+        """The engine input for both the app and Alembic.
+
+        Returns the local `database_url` untouched unless `database_host` is set, in which case it
+        builds a URL object from the discrete fields. `URL.create` escapes the password itself, which
+        is the whole reason the deployed path does not go through a formatted string.
+        """
+        if not self.database_host:
+            return self.database_url
+        query = {"sslmode": self.database_sslmode} if self.database_sslmode else {}
+        return URL.create(
+            "postgresql+psycopg",
+            username=self.database_user,
+            password=self.database_password,
+            host=self.database_host,
+            port=self.database_port,
+            database=self.database_name,
+            query=query,
+        )
+
+    @staticmethod
+    def _csv(value: str) -> list[str]:
+        return [item.strip() for item in value.split(",") if item.strip()]
+
+    @property
+    def mcp_hosts(self) -> list[str]:
+        return self._csv(self.mcp_allowed_hosts)
+
+    @property
+    def mcp_origins(self) -> list[str]:
+        return self._csv(self.mcp_allowed_origins)
 
 
 settings = Settings()
