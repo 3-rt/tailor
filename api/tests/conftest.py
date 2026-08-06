@@ -60,6 +60,10 @@ class FakeRedis:
         self.pushed = []
         self.lists = {}
 
+    def ping(self):
+        """Readiness calls this. A real Redis raises on a dead connection, so a stub returns True."""
+        return True
+
     def lpush(self, key, value):
         self.pushed.append((key, value))
         self.lists.setdefault(key, []).insert(0, value)

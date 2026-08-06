@@ -22,6 +22,9 @@ services:
       REDIS_URL: redis://redis:6379/0
       ARTIFACTS_DIR: /srv/artifacts
       MCP_TOKEN: ${MCP_TOKEN:-}
+      # Local defaults keep DNS-rebinding protection on without blocking host-to-container calls.
+      MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-127.0.0.1:*,localhost:*,api:8000}
+      MCP_ALLOWED_ORIGINS: ${MCP_ALLOWED_ORIGINS:-http://127.0.0.1:*,http://localhost:*}
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       LANGFUSE_HOST: ${LANGFUSE_HOST:-https://us.cloud.langfuse.com}

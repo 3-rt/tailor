@@ -351,3 +351,34 @@ def test_process_one_drops_an_item_nothing_can_route(session):
 
     assert process_one(session, redis, object(), FakeEmbedder()) is False
     assert redis.lists[queue_module.PROCESSING_KEY] == []
+
+
+def test_a_tls_redis_url_builds_a_verifying_ssl_connection(monkeypatch):
+    """ElastiCache runs with in-transit encryption, so production is the first place `rediss://`
+    is ever exercised: Compose uses plain `redis://` and nothing else covers this path.
+
+    Pins two things a future "just make it connect" fix would quietly undo: certificates are
+    verified, and the hostname is checked. ElastiCache presents an Amazon-issued certificate, so
+    verification succeeds without any custom CA bundle; relaxing `cert_reqs` would make the
+    encrypted connection trivially interceptable while still looking encrypted.
+    """
+    import ssl
+
+    monkeypatch.setattr(
+        queue_module.settings,
+        "redis_url",
+        "rediss://tailor-redis.abc123.cache.amazonaws.com:6379/0",
+    )
+    get_redis.cache_clear()
+    try:
+        pool = get_redis().connection_pool
+        assert pool.connection_class is redis_lib.connection.SSLConnection
+
+        connection = pool.connection_class(**pool.connection_kwargs)
+        assert connection.cert_reqs == ssl.CERT_REQUIRED
+        assert connection.check_hostname is True
+
+        # A blocking pop that outlives its own socket read timeout raises on every empty poll.
+        assert pool.connection_kwargs["socket_timeout"] > BLOCK_SECONDS
+    finally:
+        get_redis.cache_clear()

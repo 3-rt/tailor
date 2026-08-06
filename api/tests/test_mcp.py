@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 from starlette.testclient import TestClient
 
+from app.config import settings
 from app.library.embedder import FakeEmbedder
 from app.main import create_app
 from app.mcp.server import build_mcp_server
@@ -345,3 +346,88 @@ def test_each_app_instance_owns_a_fresh_mcp_session_manager():
             response = client.post("/mcp/", json=INITIALIZE, headers=MCP_HEADERS)
 
         assert response.status_code == 200
+
+
+def _app_with_allowlists(monkeypatch, hosts: str, origins: str):
+    """Allowlists are read when the app is built, so they must be set before create_app()."""
+    monkeypatch.setattr(settings, "mcp_allowed_hosts", hosts)
+    monkeypatch.setattr(settings, "mcp_allowed_origins", origins)
+    return create_app()
+
+
+def test_an_unlisted_host_is_rejected_before_any_tool_runs(client):
+    """DNS-rebinding protection. Without this, any hostname resolving to the task reaches the tools."""
+    response = client.post(
+        "/mcp/", json=INITIALIZE, headers={**MCP_HEADERS, "Host": "attacker.example"}
+    )
+    assert response.status_code == 421
+
+
+def test_the_local_default_hosts_are_allowed(client):
+    for host in ("localhost:8000", "127.0.0.1:8000"):
+        response = client.post(
+            "/mcp/", json=INITIALIZE, headers={**MCP_HEADERS, "Host": host}
+        )
+        assert response.status_code == 200, host
+
+
+def test_the_cloud_map_host_is_allowed_once_configured(monkeypatch):
+    """The web task reaches the API by its Cloud Map name, so the deployed allowlist includes it."""
+    app_ = _app_with_allowlists(
+        monkeypatch, "api.tailor.local:8000", "http://127.0.0.1:*"
+    )
+    with TestClient(app_, base_url="http://api.tailor.local:8000") as c:
+        assert c.post("/mcp/", json=INITIALIZE, headers=MCP_HEADERS).status_code == 200
+
+
+def test_an_unlisted_origin_is_rejected(client):
+    response = client.post(
+        "/mcp/",
+        json=INITIALIZE,
+        headers={**MCP_HEADERS, "Origin": "https://evil.example"},
+    )
+    assert response.status_code == 403
+
+
+def test_the_public_origin_is_allowed_once_configured(monkeypatch):
+    app_ = _app_with_allowlists(
+        monkeypatch, "localhost:*", "https://tailor.basilliu.dev"
+    )
+    with TestClient(app_, base_url="http://localhost:8000") as c:
+        response = c.post(
+            "/mcp/",
+            json=INITIALIZE,
+            headers={**MCP_HEADERS, "Origin": "https://tailor.basilliu.dev"},
+        )
+        assert response.status_code == 200
+
+
+def test_both_gates_apply_so_a_valid_token_cannot_reach_an_unlisted_host(
+    client, monkeypatch
+):
+    """Defence in depth. The bearer wrapper is the outer app, so it answers first; transport
+    security still rejects a bad Host afterwards even for a correctly authenticated caller."""
+    from app.mcp import auth
+
+    monkeypatch.setattr(auth, "_configured_token", lambda: "s3cret")
+
+    # No token: the bearer gate answers first, so this is 401 rather than 421.
+    assert (
+        client.post(
+            "/mcp/", json=INITIALIZE, headers={**MCP_HEADERS, "Host": "attacker.example"}
+        ).status_code
+        == 401
+    )
+    # Correct token, still an unlisted Host: transport security rejects it.
+    assert (
+        client.post(
+            "/mcp/",
+            json=INITIALIZE,
+            headers={
+                **MCP_HEADERS,
+                "Host": "attacker.example",
+                "Authorization": "Bearer s3cret",
+            },
+        ).status_code
+        == 421
+    )
