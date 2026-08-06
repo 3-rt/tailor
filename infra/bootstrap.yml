@@ -1,0 +1,165 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Tailor bootstrap: image registries, a short-lived seed bucket, the provider secret shell, and a
+  spend alarm. Deliberately separate from the application stack so the expensive resources can be
+  deleted after the demo while the registries and budget survive.
+
+Parameters:
+  BudgetEmail:
+    Type: String
+    Description: Address that receives spend alerts. Notifies only; it does not cap spending.
+    AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    ConstraintDescription: must be a single email address.
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 80
+    MinValue: 1
+    Description: Monthly cost budget in USD. Alerts fire at 50%, 80% and 100% of actual spend.
+
+Resources:
+  # Tag immutability matters more than it looks: the application stack pins images by digest-stable
+  # tag, and a mutable tag would let a rebuild silently change what a deployed task definition runs.
+  ApiRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Retain only the newest five images.",
+                "selection": {
+                  "tagStatus": "any",
+                  "countType": "imageCountMoreThan",
+                  "countNumber": 5
+                },
+                "action": { "type": "expire" }
+              }
+            ]
+          }
+
+  WebRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Retain only the newest five images.",
+                "selection": {
+                  "tagStatus": "any",
+                  "countType": "imageCountMoreThan",
+                  "countNumber": 5
+                },
+                "action": { "type": "expire" }
+              }
+            ]
+          }
+
+  # Holds one private markdown file for the minutes between upload and the seed task reading it. The
+  # one-day expiry is a backstop for a forgotten manual delete, not the primary control.
+  SeedBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Suspended
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-seed-objects
+            Status: Enabled
+            ExpirationInDays: 1
+
+  # Created with every provider key empty so the template never carries a credential. Basil fills
+  # them in the console. MCP_TOKEN is the exception: CloudFormation generates it, so no human ever
+  # sees or pastes it, and punctuation is excluded to keep it safe in an Authorization header.
+  # The name is left unset on purpose; a fixed name collides with its own pending deletion on a
+  # redeploy, because deleted secrets sit in a recovery window.
+  ProviderSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: Tailor provider credentials and the generated MCP bearer token.
+      GenerateSecretString:
+        SecretStringTemplate: |
+          {
+            "ANTHROPIC_API_KEY": "",
+            "VOYAGE_API_KEY": "",
+            "GITHUB_TOKEN": "",
+            "LANGFUSE_PUBLIC_KEY": "",
+            "LANGFUSE_SECRET_KEY": "",
+            "LANGFUSE_HOST": "https://us.cloud.langfuse.com"
+          }
+        GenerateStringKey: MCP_TOKEN
+        PasswordLength: 48
+        ExcludePunctuation: true
+
+  SpendBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: tailor-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref MonthlyBudgetUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            ThresholdType: PERCENTAGE
+            Threshold: 50
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetEmail
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            ThresholdType: PERCENTAGE
+            Threshold: 80
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetEmail
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            ThresholdType: PERCENTAGE
+            Threshold: 100
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetEmail
+
+Outputs:
+  ApiRepositoryUri:
+    Description: ECR repository URI for the API image.
+    Value: !GetAtt ApiRepository.RepositoryUri
+  WebRepositoryUri:
+    Description: ECR repository URI for the web image.
+    Value: !GetAtt WebRepository.RepositoryUri
+  SeedBucketName:
+    Description: Bucket the one-off library import reads from.
+    Value: !Ref SeedBucket
+  ProviderSecretArn:
+    Description: ARN of the provider secret. The values themselves are never output.
+    Value: !Ref ProviderSecret
