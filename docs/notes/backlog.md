@@ -45,3 +45,21 @@ Fix: build claim-level validation that checks fact-memory content and every resu
 ## resume_variants and skip-tailor runs (forced by the first speed-oriented run mode)
 
 Spec sections 2.3 and 4 require named reusable resumes that can be imported or saved from a tailored output, selected at run start, and attached to a job while the graph skips the tailor stage. Day 5 deliberately deferred this because the table alone is not useful without the import path, run-mode selector, and graph branch. Any day that wants to skip tailoring for speed or token savings forces this work into scope.
+
+## The extracted opening-style voice rule is inactive, so drafts still open generically (Basil, 2026-08-06)
+
+Reviewing eight drafted answers during Day 7 labelling, Basil's consistent criticism was that the content is right and the openings are wrong: "the start is always just too generic," and the fix he wants is a straightforward opening that then brings in resume experience or research. His own two accepted edits did exactly that.
+
+The memory loop already learned it. The first extracted `voice_rule` reads "Lead with the takeaway in the first sentence and close by stating the general lesson explicitly; avoid em dashes and avoid opening with scene-setting narrative." It is `active=false`, so retrieval never injects it and new drafts keep opening the way he dislikes. The two active rules cover em dashes and formal register, neither of which addresses the opening.
+
+Establish why it is inactive before changing behaviour: it may have been deactivated deliberately in the review UI, or superseded when the second rule was extracted, since both mention em dashes. If overlapping extractions silently deactivate an earlier rule, that is a memory-lifecycle bug, and the em-dash overlap would have cost the unrelated opening guidance. Reactivating one row is trivial; the question worth answering first is whether anything deactivates rules automatically.
+
+## Answers should prefer Tailor as the flagship project (Basil, 2026-08-06)
+
+On two of the eight reviewed cases Basil said the evidence was sound but he would have chosen a different project, and that Tailor is his flagship from now on. Agent Garden was actively unwanted as evidence, which is what drove deleting it from the Tailor-facing library the same day.
+
+Nothing currently expresses project preference. Retrieval ranks on similarity, so a well-matched but unwanted project still wins. This is a `preference` memory rather than a code change, but it is worth capturing deliberately because it is the difference between a technically grounded answer and one Basil would actually send.
+
+## Voice is the unmeasured axis and Basil's main complaint is a voice problem
+
+Grounding scored 5 on every case Basil reviewed and coverage varied, so the axis he had criticism about is the one with no score. Voice is unscored because no paid run has been executed against a three-sample corpus, not because the corpus is too small; it reached three samples on Day 7. Any future paid run scores it automatically. Until then the honest README position is that the strongest signal about answer quality is a human observation with no metric behind it.
