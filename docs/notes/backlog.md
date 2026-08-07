@@ -63,3 +63,13 @@ Nothing currently expresses project preference. Retrieval ranks on similarity, s
 ## Voice is the unmeasured axis and Basil's main complaint is a voice problem
 
 Grounding scored 5 on every case Basil reviewed and coverage varied, so the axis he had criticism about is the one with no score. Voice is unscored because no paid run has been executed against a three-sample corpus, not because the corpus is too small; it reached three samples on Day 7. Any future paid run scores it automatically. Until then the honest README position is that the strongest signal about answer quality is a human observation with no metric behind it.
+
+## MCP is unreachable through the deployed web rewrite (found in the Day 7 smoke)
+
+Every other `/api/*` path works through the ALB: the board, artifacts, the PDF and `library/search` were all exercised against the deployed stack. `/api/mcp/` is the exception. Next.js strips the trailing slash and answers 308, the rewrite forwards to the API without it, FastAPI's `app.mount("/mcp", ...)` answers 307 pointing at `/mcp/`, and because FastAPI builds that redirect from the Host it saw, the client is sent to `http://api.tailor.local:8000/mcp/`. Two things are wrong with that: an internal Cloud Map hostname reaches an external client, and no external client can resolve it.
+
+The MCP server itself is fine. Deterministic tests cover the bearer gate and the transport allowlists, a live container returned 421 for an unlisted Host and 403 for an unlisted Origin, and `MCP_TOKEN` is injected at the expected 48 characters. What is broken is only the public route to it.
+
+The likely fix is `skipTrailingSlashRedirect: true` in `next.config.ts`, which stops Next issuing the redirect and lets the rewrite pass `/api/mcp/` through unchanged; verify the option against `node_modules/next/dist/docs/` first, because this Next version has removed options that older ones had. Whether MCP answers over Cloud Map from inside the VPC was not confirmed: the probe needs to run in the web security group, since the API group deliberately admits port 8000 from the web group alone.
+
+Until this is fixed, MCP can be demonstrated locally but not against the deployed URL, and the README must not claim otherwise.
