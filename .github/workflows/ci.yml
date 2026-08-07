@@ -70,6 +70,51 @@ jobs:
         working-directory: web
         run: npm run build
 
+  infra:
+    runs-on: ubuntu-latest
+    # The only job that builds images, so the only one that can run long. Nothing else in this
+    # workflow sets a timeout because nothing else can hang for more than a couple of minutes.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: docker/setup-buildx-action@v3
+      - name: Lint CloudFormation
+        run: uvx cfn-lint==1.53.3 infra/bootstrap.yml infra/app.yml
+      # Native amd64, deliberately not arm64. Emulating arm64 here would run the API image's ~700MB
+      # TeX Live install under QEMU on every cache miss, turning a two-minute gate into 20-45
+      # minutes. This job exists to catch Dockerfile and dependency breakage; arm64 wheel resolution
+      # is proven natively on Apple Silicon before either image is pushed, then by ECR scan-on-push.
+      - name: Build the API image
+        uses: docker/build-push-action@v6
+        with:
+          context: api
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: tailor-api:ci
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+      - name: Build the web image
+        uses: docker/build-push-action@v6
+        with:
+          context: web
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: tailor-web:ci
+          build-args: API_ORIGIN=http://api.tailor.local:8000
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - name: Web image serves liveness without any dependency
+        run: |
+          docker run --rm -d --name web-ci -p 3100:3000 tailor-web:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:3100/health && break || sleep 2
+          done
+          curl -fsS http://127.0.0.1:3100/health | grep -q '"status":"ok"'
+          docker stop web-ci
+
   e2e:
     runs-on: ubuntu-latest
     steps:

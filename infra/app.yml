@@ -1,0 +1,677 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Tailor application stack: VPC, RDS PostgreSQL with pgvector, ElastiCache Redis, EFS for compiled
+  resumes, an HTTPS ALB restricted to one address, and three ARM64 Fargate services. Single-user by
+  design. Deletable in one operation so the demo does not keep billing.
+
+Parameters:
+  ApiImage:
+    Type: String
+    Description: Immutable ECR image URI for the API and worker, tagged with a git SHA.
+  WebImage:
+    Type: String
+    Description: Immutable ECR image URI for the web service.
+  CertificateArn:
+    Type: String
+    Description: ACM certificate ARN for PublicHostname, already ISSUED.
+  ProviderSecretArn:
+    Type: String
+    Description: Secrets Manager ARN from the bootstrap stack.
+  SeedBucketName:
+    Type: String
+    Description: Bucket the one-off library import reads from.
+  PublicHostname:
+    Type: String
+    Default: tailor.basilliu.dev
+  AllowedCidr:
+    Type: String
+    Description: >-
+      The single IPv4 address allowed to reach the load balancer. No default on purpose: this stack
+      holds Basil's resume and provider credentials, and a forgotten default is how that becomes
+      public.
+    AllowedPattern: "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}/32$"
+    ConstraintDescription: must be a single address in CIDR form, for example 203.0.113.7/32.
+  DbInstanceClass:
+    Type: String
+    Default: db.t4g.micro
+  CacheNodeType:
+    Type: String
+    Default: cache.t4g.micro
+
+Resources:
+  # ---------------------------------------------------------------- network
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.42.0.0/16
+      # Both required for Cloud Map private DNS to resolve api.tailor.local inside the VPC.
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: tailor }]
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+  AttachGateway:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  SubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.42.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+  SubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.42.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+  DefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: AttachGateway
+    Properties:
+      RouteTableId: !Ref RouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+  SubnetARoute:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref SubnetA, RouteTableId: !Ref RouteTable }
+  SubnetBRoute:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref SubnetB, RouteTableId: !Ref RouteTable }
+
+  # ------------------------------------------------------- security groups
+  # Tasks get public IPs so they can reach Anthropic, Voyage and GitHub without a NAT Gateway, which
+  # would add roughly $32/month plus per-GB processing to a stack that lives for one afternoon. The
+  # ingress rules below are what make that safe: nothing accepts traffic from the internet except
+  # the load balancer, and the load balancer only from one address.
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ALB, reachable only from the operator address.
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: !Ref AllowedCidr
+          Description: HTTPS from the operator only
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: !Ref AllowedCidr
+          Description: HTTP from the operator, redirect only
+
+  WebSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Web tasks. Ingress from the ALB only.
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3000
+          ToPort: 3000
+          SourceSecurityGroupId: !Ref AlbSecurityGroup
+          Description: Next.js from the ALB
+
+  ApiSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: API tasks. Ingress from the web service only, never the internet.
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8000
+          ToPort: 8000
+          SourceSecurityGroupId: !Ref WebSecurityGroup
+          Description: FastAPI from the web task
+
+  WorkerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Worker tasks. No ingress at all; it only makes outbound calls.
+      VpcId: !Ref Vpc
+
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: RDS. Reachable from the API and worker only.
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref ApiSecurityGroup
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref WorkerSecurityGroup
+
+  RedisSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ElastiCache. Reachable from the API and worker only.
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 6379
+          ToPort: 6379
+          SourceSecurityGroupId: !Ref ApiSecurityGroup
+        - IpProtocol: tcp
+          FromPort: 6379
+          ToPort: 6379
+          SourceSecurityGroupId: !Ref WorkerSecurityGroup
+
+  EfsSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: EFS. NFS from the API and worker only.
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 2049
+          ToPort: 2049
+          SourceSecurityGroupId: !Ref ApiSecurityGroup
+        - IpProtocol: tcp
+          FromPort: 2049
+          ToPort: 2049
+          SourceSecurityGroupId: !Ref WorkerSecurityGroup
+
+  # ------------------------------------------------------------------ data
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: tailor
+      SubnetIds: [!Ref SubnetA, !Ref SubnetB]
+
+  DbParameterGroup:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Description: Force TLS for every client connection.
+      Family: postgres16
+      Parameters:
+        rds.force_ssl: "1"
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      Engine: postgres
+      EngineVersion: "16.14"
+      DBInstanceClass: !Ref DbInstanceClass
+      # Both of these are easy to omit and each is a silent boot failure. Without DBName there is no
+      # application database and every connection to "tailor" fails. MasterUsername must match the
+      # task definition's DATABASE_USER because migration 0001 runs CREATE EXTENSION vector, and only
+      # the RDS master user holds rds_superuser.
+      DBName: tailor
+      MasterUsername: tailor
+      ManageMasterUserPassword: true
+      AllocatedStorage: "20"
+      StorageType: gp3
+      StorageEncrypted: true
+      PubliclyAccessible: false
+      MultiAZ: false
+      BackupRetentionPeriod: 1
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      DBParameterGroupName: !Ref DbParameterGroup
+      VPCSecurityGroups: [!Ref DatabaseSecurityGroup]
+
+  CacheSubnetGroup:
+    Type: AWS::ElastiCache::SubnetGroup
+    Properties:
+      Description: tailor
+      SubnetIds: [!Ref SubnetA, !Ref SubnetB]
+
+  Redis:
+    Type: AWS::ElastiCache::ReplicationGroup
+    Properties:
+      ReplicationGroupDescription: tailor queue
+      Engine: redis
+      EngineVersion: "7.1"
+      CacheNodeType: !Ref CacheNodeType
+      NumCacheClusters: 1
+      AutomaticFailoverEnabled: false
+      AtRestEncryptionEnabled: true
+      TransitEncryptionEnabled: true
+      CacheSubnetGroupName: !Ref CacheSubnetGroup
+      SecurityGroupIds: [!Ref RedisSecurityGroup]
+
+  FileSystem:
+    Type: AWS::EFS::FileSystem
+    Properties:
+      Encrypted: true
+      PerformanceMode: generalPurpose
+      FileSystemPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Deny
+            Principal: { AWS: "*" }
+            Action: "*"
+            Condition:
+              Bool: { "elasticfilesystem:AccessedViaMountTarget": "false" }
+
+  MountTargetA:
+    Type: AWS::EFS::MountTarget
+    Properties:
+      FileSystemId: !Ref FileSystem
+      SubnetId: !Ref SubnetA
+      SecurityGroups: [!Ref EfsSecurityGroup]
+  MountTargetB:
+    Type: AWS::EFS::MountTarget
+    Properties:
+      FileSystemId: !Ref FileSystem
+      SubnetId: !Ref SubnetB
+      SecurityGroups: [!Ref EfsSecurityGroup]
+
+  ArtifactsAccessPoint:
+    Type: AWS::EFS::AccessPoint
+    Properties:
+      FileSystemId: !Ref FileSystem
+      PosixUser: { Uid: "0", Gid: "0" }
+      RootDirectory:
+        Path: /artifacts
+        # CreationInfo is mandatory for any RootDirectory other than "/": EFS will not create the
+        # directory without it and the mount fails at task start. Root because the API image runs as
+        # root and both API and worker write compiled resumes to the same access point.
+        CreationInfo:
+          OwnerUid: "0"
+          OwnerGid: "0"
+          Permissions: "0755"
+
+  # ------------------------------------------------------------------- iam
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Policies:
+        - PolicyName: read-only-the-two-secrets-this-stack-uses
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource:
+                  - !Ref ProviderSecretArn
+                  - !GetAtt Database.MasterUserSecret.SecretArn
+
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: seed-object-and-artifacts
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "arn:aws:s3:::${SeedBucketName}/*"
+              - Effect: Allow
+                Action:
+                  - elasticfilesystem:ClientMount
+                  - elasticfilesystem:ClientWrite
+                Resource: !GetAtt FileSystem.Arn
+                Condition:
+                  StringEquals:
+                    elasticfilesystem:AccessPointArn: !GetAtt ArtifactsAccessPoint.Arn
+
+  # ------------------------------------------------------------------ logs
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: /tailor/api, RetentionInDays: 7 }
+  WebLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: /tailor/web, RetentionInDays: 7 }
+  WorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: /tailor/worker, RetentionInDays: 7 }
+
+  # ------------------------------------------------------- service discovery
+  Namespace:
+    Type: AWS::ServiceDiscovery::PrivateDnsNamespace
+    Properties:
+      Name: tailor.local
+      Vpc: !Ref Vpc
+
+  ApiDiscovery:
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Name: api
+      NamespaceId: !GetAtt Namespace.Id
+      DnsConfig:
+        DnsRecords: [{ Type: A, TTL: 10 }]
+        RoutingPolicy: MULTIVALUE
+      HealthCheckCustomConfig: { FailureThreshold: 1 }
+
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties: { ClusterName: tailor }
+
+  # ------------------------------------------------------- task definitions
+  WebTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: tailor-web
+      Cpu: "256"
+      Memory: "512"
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: web
+          Image: !Ref WebImage
+          Essential: true
+          PortMappings: [{ ContainerPort: 3000 }]
+          Environment:
+            - { Name: API_ORIGIN, Value: "http://api.tailor.local:8000" }
+          HealthCheck:
+            Command:
+              - CMD-SHELL
+              - "node -e \"fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
+            Interval: 30
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 30
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref WebLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: web
+
+  ApiTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: tailor-api
+      Cpu: "512"
+      Memory: "1024"
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      Volumes:
+        - Name: artifacts
+          EFSVolumeConfiguration:
+            FilesystemId: !Ref FileSystem
+            TransitEncryption: ENABLED
+            AuthorizationConfig:
+              AccessPointId: !Ref ArtifactsAccessPoint
+              IAM: ENABLED
+      ContainerDefinitions:
+        - Name: api
+          Image: !Ref ApiImage
+          Essential: true
+          PortMappings: [{ ContainerPort: 8000 }]
+          MountPoints: [{ SourceVolume: artifacts, ContainerPath: /srv/artifacts }]
+          Environment:
+            - { Name: DATABASE_HOST, Value: !GetAtt Database.Endpoint.Address }
+            - { Name: DATABASE_PORT, Value: !GetAtt Database.Endpoint.Port }
+            - { Name: DATABASE_NAME, Value: tailor }
+            - { Name: DATABASE_USER, Value: tailor }
+            - { Name: DATABASE_SSLMODE, Value: require }
+            - Name: REDIS_URL
+              Value: !Join
+                - ""
+                - - "rediss://"
+                  - !GetAtt Redis.PrimaryEndPoint.Address
+                  - ":"
+                  - !GetAtt Redis.PrimaryEndPoint.Port
+                  - "/0"
+            - { Name: ARTIFACTS_DIR, Value: /srv/artifacts }
+            - { Name: FAKE_EMBEDDINGS, Value: "0" }
+            - { Name: ANTHROPIC_MODEL, Value: claude-opus-5 }
+            - { Name: EMBEDDING_MODEL, Value: voyage-4 }
+            - { Name: EMBED_DIM, Value: "1024" }
+            - { Name: MCP_ALLOWED_HOSTS, Value: !Sub "127.0.0.1:*,localhost:*,api.tailor.local:8000,${PublicHostname}" }
+            - { Name: MCP_ALLOWED_ORIGINS, Value: !Sub "http://127.0.0.1:*,http://localhost:*,https://${PublicHostname}" }
+          Secrets:
+            - Name: DATABASE_PASSWORD
+              ValueFrom: !Sub "${Database.MasterUserSecret.SecretArn}:password::"
+            - { Name: ANTHROPIC_API_KEY, ValueFrom: !Sub "${ProviderSecretArn}:ANTHROPIC_API_KEY::" }
+            - { Name: VOYAGE_API_KEY, ValueFrom: !Sub "${ProviderSecretArn}:VOYAGE_API_KEY::" }
+            - { Name: GITHUB_TOKEN, ValueFrom: !Sub "${ProviderSecretArn}:GITHUB_TOKEN::" }
+            - { Name: MCP_TOKEN, ValueFrom: !Sub "${ProviderSecretArn}:MCP_TOKEN::" }
+          # Consumes the readiness endpoint. Without this nothing does: the API sits behind no target
+          # group, so a task that cannot reach RDS, Redis or EFS would stay registered in Cloud Map
+          # and keep taking traffic from the web service. StartPeriod covers the worker's migration.
+          HealthCheck:
+            Command:
+              - CMD-SHELL
+              - "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=5).status==200 else 1)\""
+            Interval: 30
+            Timeout: 10
+            Retries: 3
+            StartPeriod: 180
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref ApiLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: api
+
+  WorkerTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: tailor-worker
+      Cpu: "1024"
+      Memory: "2048"
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      Volumes:
+        - Name: artifacts
+          EFSVolumeConfiguration:
+            FilesystemId: !Ref FileSystem
+            TransitEncryption: ENABLED
+            AuthorizationConfig:
+              AccessPointId: !Ref ArtifactsAccessPoint
+              IAM: ENABLED
+      ContainerDefinitions:
+        - Name: worker
+          Image: !Ref ApiImage
+          Essential: true
+          # Runs migrations before polling. alembic/env.py resolves the discrete DATABASE_* values,
+          # not DATABASE_URL, which is what makes this reach RDS instead of localhost.
+          Command: ["sh", "-c", "alembic upgrade head && python -m app.worker"]
+          MountPoints: [{ SourceVolume: artifacts, ContainerPath: /srv/artifacts }]
+          Environment:
+            - { Name: DATABASE_HOST, Value: !GetAtt Database.Endpoint.Address }
+            - { Name: DATABASE_PORT, Value: !GetAtt Database.Endpoint.Port }
+            - { Name: DATABASE_NAME, Value: tailor }
+            - { Name: DATABASE_USER, Value: tailor }
+            - { Name: DATABASE_SSLMODE, Value: require }
+            - Name: REDIS_URL
+              Value: !Join
+                - ""
+                - - "rediss://"
+                  - !GetAtt Redis.PrimaryEndPoint.Address
+                  - ":"
+                  - !GetAtt Redis.PrimaryEndPoint.Port
+                  - "/0"
+            - { Name: ARTIFACTS_DIR, Value: /srv/artifacts }
+            - { Name: FAKE_EMBEDDINGS, Value: "0" }
+            - { Name: ANTHROPIC_MODEL, Value: claude-opus-5 }
+            - { Name: EMBEDDING_MODEL, Value: voyage-4 }
+            - { Name: EMBED_DIM, Value: "1024" }
+          Secrets:
+            - Name: DATABASE_PASSWORD
+              ValueFrom: !Sub "${Database.MasterUserSecret.SecretArn}:password::"
+            - { Name: ANTHROPIC_API_KEY, ValueFrom: !Sub "${ProviderSecretArn}:ANTHROPIC_API_KEY::" }
+            - { Name: VOYAGE_API_KEY, ValueFrom: !Sub "${ProviderSecretArn}:VOYAGE_API_KEY::" }
+            - { Name: GITHUB_TOKEN, ValueFrom: !Sub "${ProviderSecretArn}:GITHUB_TOKEN::" }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref WorkerLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: worker
+
+  # ------------------------------------------------------------------- alb
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Type: application
+      Scheme: internet-facing
+      Subnets: [!Ref SubnetA, !Ref SubnetB]
+      SecurityGroups: [!Ref AlbSecurityGroup]
+
+  WebTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref Vpc
+      Protocol: HTTP
+      Port: 3000
+      TargetType: ip
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 30
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher: { HttpCode: "200" }
+      TargetGroupAttributes:
+        - { Key: deregistration_delay.timeout_seconds, Value: "10" }
+
+  HttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Protocol: HTTPS
+      Port: 443
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      Certificates: [{ CertificateArn: !Ref CertificateArn }]
+      DefaultActions:
+        - { Type: forward, TargetGroupArn: !Ref WebTargetGroup }
+
+  HttpRedirectListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Protocol: HTTP
+      Port: 80
+      DefaultActions:
+        - Type: redirect
+          RedirectConfig:
+            Protocol: HTTPS
+            Port: "443"
+            StatusCode: HTTP_301
+
+  # -------------------------------------------------------------- services
+  WebService:
+    Type: AWS::ECS::Service
+    DependsOn: [HttpsListener, DefaultRoute]
+    Properties:
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref WebTask
+      DesiredCount: 1
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      # Minimum healthy 0 because one task cannot be replaced without briefly dropping to zero, and
+      # this is a single-user demo where a few seconds of downtime beats a stuck deployment.
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 0
+        MaximumPercent: 200
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets: [!Ref SubnetA, !Ref SubnetB]
+          SecurityGroups: [!Ref WebSecurityGroup]
+          AssignPublicIp: ENABLED
+      LoadBalancers:
+        - { ContainerName: web, ContainerPort: 3000, TargetGroupArn: !Ref WebTargetGroup }
+
+  ApiService:
+    Type: AWS::ECS::Service
+    DependsOn: [DefaultRoute, MountTargetA, MountTargetB]
+    Properties:
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref ApiTask
+      DesiredCount: 1
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 0
+        MaximumPercent: 200
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets: [!Ref SubnetA, !Ref SubnetB]
+          SecurityGroups: [!Ref ApiSecurityGroup]
+          AssignPublicIp: ENABLED
+      # Only the API registers in Cloud Map; it is the only service another task addresses by name.
+      ServiceRegistries:
+        - RegistryArn: !GetAtt ApiDiscovery.Arn
+
+  WorkerService:
+    Type: AWS::ECS::Service
+    DependsOn: [DefaultRoute, MountTargetA, MountTargetB]
+    Properties:
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref WorkerTask
+      DesiredCount: 1
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 0
+        MaximumPercent: 200
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets: [!Ref SubnetA, !Ref SubnetB]
+          SecurityGroups: [!Ref WorkerSecurityGroup]
+          AssignPublicIp: ENABLED
+
+Outputs:
+  PublicUrl:
+    Description: Reachable only from AllowedCidr.
+    Value: !Sub "https://${PublicHostname}"
+  LoadBalancerDns:
+    Description: CNAME target for the PublicHostname record.
+    Value: !GetAtt LoadBalancer.DNSName
+  ClusterName:
+    Value: !Ref Cluster
+  ApiTaskDefinition:
+    Value: !Ref ApiTask
+  WebServiceName:
+    Value: !GetAtt WebService.Name
+  ApiServiceName:
+    Value: !GetAtt ApiService.Name
+  WorkerServiceName:
+    Value: !GetAtt WorkerService.Name
+  DatabaseEndpoint:
+    Value: !GetAtt Database.Endpoint.Address
+  RedisEndpoint:
+    Value: !GetAtt Redis.PrimaryEndPoint.Address
+  FileSystemId:
+    Value: !Ref FileSystem
+  TaskSecurityGroups:
+    Description: For the one-off seed task.
+    Value: !Sub "${ApiSecurityGroup},${WorkerSecurityGroup}"
+  SubnetIds:
+    Value: !Sub "${SubnetA},${SubnetB}"
