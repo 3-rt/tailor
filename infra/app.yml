@@ -252,14 +252,15 @@ Resources:
     Properties:
       Encrypted: true
       PerformanceMode: generalPurpose
-      FileSystemPolicy:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Deny
-            Principal: { AWS: "*" }
-            Action: "*"
-            Condition:
-              Bool: { "elasticfilesystem:AccessedViaMountTarget": "false" }
+      # No FileSystemPolicy on purpose. An earlier version attached one containing only a Deny for
+      # access not via a mount target, which denied everything: attaching any file system policy
+      # replaces EFS's default allow, so a policy without an explicit Allow locks the file system
+      # out. It cost a failed readiness check and bought nothing, because access is already
+      # constrained on three independent axes: mount targets exist only in this VPC, the EFS
+      # security group admits port 2049 from the API and worker groups alone, and the task role
+      # grants ClientMount and ClientWrite only through this one access point with IAM
+      # authorization enabled on the volume. Re-adding a policy needs an explicit Allow, and
+      # referencing the task role from here would be circular.
 
   MountTargetA:
     Type: AWS::EFS::MountTarget
@@ -389,14 +390,14 @@ Resources:
           PortMappings: [{ ContainerPort: 3000 }]
           Environment:
             - { Name: API_ORIGIN, Value: "http://api.tailor.local:8000" }
-          HealthCheck:
-            Command:
-              - CMD-SHELL
-              - "node -e \"fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
-            Interval: 30
-            Timeout: 5
-            Retries: 3
-            StartPeriod: 30
+          # No container health check here on purpose. The ALB target group already probes /health
+          # on this service and was passing; a container check on top is redundant for anything
+          # behind a target group. An earlier version ran `node -e "fetch(...)"` every 30 seconds
+          # with a 5 second timeout, which passes instantly on a laptop but spawns a whole Node
+          # runtime on a 0.25 vCPU task that is also serving requests. It timed out, ECS killed the
+          # tasks, and the deployment circuit breaker rolled the entire stack back. The API keeps a
+          # container health check because it has no target group, so nothing else would notice it
+          # losing the database.
           LogConfiguration:
             LogDriver: awslogs
             Options:
