@@ -103,35 +103,59 @@ export function AnswerEditor({
 
       <div className="grid gap-6 xl:grid-cols-2">
         <div className="grid content-start gap-4">
-          <p className="eyebrow">Generated and grounded</p>
+          <p className="eyebrow">Drafted answer</p>
           <p className="text-sm leading-7 whitespace-pre-wrap">
             {draft.original_answer}
           </p>
-          <aside className="border-ink/20 grid gap-3 border-l pl-4">
-            {draft.citations.map((citation) => (
-              <div
-                key={`${citation.entry_id}-${citation.claim}`}
-                className="text-xs leading-5"
-              >
-                <p className="flex items-center gap-2 font-bold">
-                  <CheckCircle2
-                    className="size-3.5 shrink-0 text-emerald-700"
-                    aria-hidden="true"
-                  />
-                  Verified claim
-                </p>
-                <p className="mt-1">{citation.claim}</p>
-                <p className="text-muted-ink mt-1 font-mono break-words">
-                  {citation.source_ref}
-                </p>
-              </div>
-            ))}
-            {draft.unsupported_claims.map((claim) => (
-              <p key={claim} className="text-destructive text-xs leading-5">
-                Unsupported claim: {claim}
+
+          {/* Flagged claims stay visible unconditionally. They are the one thing a reviewer must
+              not miss, and burying a warning behind a click would defeat the point of flagging it. */}
+          {draft.unsupported_claims.length > 0 && (
+            <aside className="border-destructive grid gap-2 border-l-2 pl-4">
+              <p className="text-destructive text-xs font-bold">
+                {draft.unsupported_claims.length} claim
+                {draft.unsupported_claims.length === 1 ? "" : "s"} the library
+                does not support
               </p>
-            ))}
-          </aside>
+              {draft.unsupported_claims.map((claim) => (
+                <p key={claim} className="text-destructive text-xs leading-5">
+                  {claim}
+                </p>
+              ))}
+            </aside>
+          )}
+
+          {/* Verified citations are reassurance rather than a warning, so they collapse. The claim
+              that every fact is traceable is still one click from provable. */}
+          {draft.citations.length > 0 && (
+            <details className="border-rule rounded-sm border">
+              <summary className="cursor-pointer px-3 py-2 text-xs font-bold">
+                {draft.citations.length} cited claim
+                {draft.citations.length === 1 ? "" : "s"}, each traced to a
+                verified entry
+              </summary>
+              <div className="border-rule grid gap-3 border-t px-3 py-3">
+                {draft.citations.map((citation) => (
+                  <div
+                    key={`${citation.entry_id}-${citation.claim}`}
+                    className="text-xs leading-5"
+                  >
+                    <p className="flex items-center gap-2 font-bold">
+                      <CheckCircle2
+                        className="size-3.5 shrink-0 text-emerald-700"
+                        aria-hidden="true"
+                      />
+                      Verified claim
+                    </p>
+                    <p className="mt-1">{citation.claim}</p>
+                    <p className="text-muted-ink mt-1 font-mono break-words">
+                      {citation.source_ref}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
           <AppliedMemories
             memories={draft.applied_memories}
             artifactKind="draft"

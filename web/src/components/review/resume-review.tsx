@@ -11,12 +11,17 @@ export function ResumeReview({
   jobId: string;
   resume: Resume;
 }) {
+  const sourceCount = Object.keys(resume.sources).length;
+  const allVerified = Object.values(resume.sources).every((s) => s.verified);
+
   return (
     <section aria-label="Tailored resume" className="grid gap-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">Version {resume.version}</p>
-          <h2 className="font-heading mt-2 text-4xl">Tailored resume</h2>
+          <h2 className="font-heading mt-2 text-4xl font-bold">
+            Tailored resume
+          </h2>
         </div>
         <div className="flex gap-4 text-sm font-bold">
           {resume.pdf_available && (
@@ -52,23 +57,36 @@ export function ResumeReview({
         </p>
       )}
 
-      <p className="border-ink/20 max-w-4xl border-l pl-4 text-sm leading-7">
-        {resume.plan.rationale}
-      </p>
+      {/* The PDF is the artifact a human actually reads, and the one that gets submitted, so it is
+          the primary view rather than a link in the corner. The bullet plan below is the machine's
+          reasoning about that PDF; useful on demand, noise by default. */}
+      {resume.pdf_available && (
+        <iframe
+          src={`/api/jobs/${jobId}/resume.pdf#toolbar=0&view=FitH`}
+          title="Compiled resume PDF"
+          className="border-rule h-[min(80vh,60rem)] w-full rounded-sm border bg-white"
+        />
+      )}
+
       <AppliedMemories
         memories={resume.applied_memories}
         artifactKind="resume"
       />
 
-      <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,0.55fr)]">
-        <div className="grid content-start gap-8">
+      <details className="border-rule rounded-sm border">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-bold">
+          Bullet plan and why these bullets
+        </summary>
+        <div className="border-rule grid gap-8 border-t px-4 py-5">
+          <p className="text-muted-ink max-w-4xl text-sm leading-7">
+            {resume.plan.rationale}
+          </p>
           {resume.plan.roles.map((role) => (
             <PlanSection
               key={`${role.org}-${role.title}`}
               title={`${role.title}, ${role.org}`}
               meta={`${role.location} | ${role.dates}`}
               bullets={role.bullets}
-              sources={resume.sources}
             />
           ))}
           {resume.plan.projects.map((project) => (
@@ -77,7 +95,6 @@ export function ResumeReview({
               title={project.name}
               meta={`${project.stack} | ${project.dates}`}
               bullets={project.bullets}
-              sources={resume.sources}
             />
           ))}
           <div>
@@ -89,8 +106,16 @@ export function ResumeReview({
             </ul>
           </div>
         </div>
-        <aside className="border-ink/20 grid content-start gap-3 border-l pl-4">
-          <p className="eyebrow">Grounding notes</p>
+      </details>
+
+      {/* Collapsed, not removed. Every bullet is still traceable to a verified library entry; the
+          claim just does not need to occupy the page while reading. */}
+      <details className="border-rule rounded-sm border">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-bold">
+          {sourceCount} {sourceCount === 1 ? "source" : "sources"}
+          {allVerified && sourceCount > 0 && ", all verified"}
+        </summary>
+        <div className="border-rule grid gap-3 border-t px-4 py-4">
           {Object.entries(resume.sources).map(([id, source]) => (
             <Evidence key={id} source={source} />
           ))}
@@ -99,8 +124,8 @@ export function ResumeReview({
               Dropped by validator: {reason}
             </p>
           ))}
-        </aside>
-      </div>
+        </div>
+      </details>
     </section>
   );
 }
@@ -109,32 +134,24 @@ function PlanSection({
   title,
   meta,
   bullets,
-  sources,
 }: {
   title: string;
   meta: string;
   bullets: Array<{ text: string; entry_id: string }>;
-  sources: Record<string, SourceEvidence>;
 }) {
   return (
     <section>
       <h3 className="text-base font-bold">{title}</h3>
       <p className="text-muted-ink mt-1 text-xs">{meta}</p>
-      <ul className="mt-4 grid gap-4">
-        {bullets.map((bullet) => {
-          const source = sources[bullet.entry_id];
-          return (
-            <li
-              key={`${bullet.entry_id}-${bullet.text}`}
-              className="grid gap-2 text-sm leading-6"
-            >
-              <span>{bullet.text}</span>
-              <span className="text-muted-ink font-mono text-[0.68rem] break-words">
-                {source?.source_ref ?? `Missing source ${bullet.entry_id}`}
-              </span>
-            </li>
-          );
-        })}
+      <ul className="mt-4 grid gap-3">
+        {bullets.map((bullet) => (
+          <li
+            key={`${bullet.entry_id}-${bullet.text}`}
+            className="text-sm leading-6"
+          >
+            {bullet.text}
+          </li>
+        ))}
       </ul>
     </section>
   );
@@ -142,7 +159,7 @@ function PlanSection({
 
 function Evidence({ source }: { source: SourceEvidence }) {
   return (
-    <div className="border-ink/15 border-t pt-3 text-xs">
+    <div className="border-rule border-t pt-3 text-xs first:border-t-0 first:pt-0">
       <p className="flex items-center gap-2 font-bold">
         <CheckCircle2
           className={

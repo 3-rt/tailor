@@ -13,6 +13,7 @@ test("renders the application workbench shell", async ({ page }) => {
 
   // Chromium round-trips whichever color space a value was authored in, so comparing serialized
   // strings would test the serializer. Rasterizing both colors compares what actually gets painted.
+  // The value tracks --paper, retuned from warm cream to a neutral near-white on 2026-08-08.
   const paper = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 1;
@@ -25,7 +26,7 @@ test("renders the application workbench shell", async ({ page }) => {
       return Array.from(context.getImageData(0, 0, 1, 1).data).join(",");
     };
     return {
-      approved: pixel("oklch(0.958 0.014 82)"),
+      approved: pixel("#fbfbfa"),
       token: pixel(
         getComputedStyle(document.documentElement)
           .getPropertyValue("--paper")

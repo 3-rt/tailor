@@ -15,21 +15,36 @@ test("reviews the brief, resume plan, and evidence in one dossier", async ({
   await expect(
     page.getByText("Acme builds reliable agent infrastructure."),
   ).toBeVisible();
-  await expect(page.getByRole("link", { name: "example.com" })).toHaveAttribute(
-    "href",
-    "https://example.com/acme",
-  );
-  await expect(
-    page.getByText("Lattice is the closest systems match."),
-  ).toBeVisible();
-  await expect(
-    page.getByText("master.md#projects-lattice").first(),
-  ).toBeVisible();
-  await expect(page.getByText("Verified source")).toBeVisible();
+  // Provenance is one disclosure away rather than inline. Basil's review of the deployed UI was
+  // that always-on citations buried the content he was trying to read, so the requirement changed
+  // from "evidence is visible" to "evidence is reachable without leaving the page".
   await expect(page.getByRole("link", { name: "Open PDF" })).toHaveAttribute(
     "href",
     `/api/jobs/${JOB_ID}/resume.pdf`,
   );
+  await expect(page.getByTitle("Compiled resume PDF")).toBeVisible();
+
+  await page
+    .getByRole("group")
+    .filter({ hasText: "Bullet plan and why these bullets" })
+    .getByText("Bullet plan and why these bullets")
+    .click();
+  await expect(
+    page.getByText("Lattice is the closest systems match."),
+  ).toBeVisible();
+
+  const sources = page
+    .getByRole("group")
+    .filter({ hasText: "all verified" })
+    .first();
+  await expect(
+    page.getByText("master.md#projects-lattice").first(),
+  ).toBeHidden();
+  await sources.getByText("all verified").click();
+  await expect(page.getByText("Verified source").first()).toBeVisible();
+  await expect(
+    page.getByText("master.md#projects-lattice").first(),
+  ).toBeVisible();
 });
 
 test("shows curated standard form answers apart from generated drafts", async ({
@@ -53,6 +68,11 @@ test("edits the structured research brief without hiding its sources", async ({
   await expect(
     page.getByText("Acme builds recoverable agent infrastructure."),
   ).toBeVisible();
+
+  // Sources are collapsed now, not gone. Editing the brief must not lose them, which is what this
+  // test has always been guarding; only the disclosure changed.
+  const briefSources = page.getByRole("group").filter({ hasText: "source" }).first();
+  await briefSources.getByText(/^\d+ sources?$/).click();
   await expect(page.getByRole("link", { name: "example.com" })).toBeVisible();
 });
 

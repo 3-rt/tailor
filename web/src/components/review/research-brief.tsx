@@ -135,24 +135,31 @@ export function ResearchBriefView({
               <p className="eyebrow mb-2">Observed stack</p>
               <p className="text-sm">{brief.stack.join(", ") || "Not found"}</p>
             </div>
-            <div>
-              <p className="eyebrow mb-2">Sources</p>
-              <ul className="grid gap-2 text-xs">
-                {brief.sources.map((source) => (
-                  <li key={source}>
-                    <a
-                      href={source}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="hover:text-rust flex min-h-11 items-center gap-2 underline underline-offset-4"
-                    >
-                      {host(source)}
-                      <ExternalLink className="size-3" aria-hidden="true" />
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            {/* Collapsed: one link per source at 44px touch height made this list taller than the
+                brief itself, pushing the tailored resume off screen. */}
+            {brief.sources.length > 0 && (
+              <details>
+                <summary className="eyebrow cursor-pointer">
+                  {brief.sources.length} source
+                  {brief.sources.length === 1 ? "" : "s"}
+                </summary>
+                <ul className="mt-2 grid gap-2 text-xs">
+                  {brief.sources.map((source) => (
+                    <li key={source}>
+                      <a
+                        href={source}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="hover:text-rust flex min-h-11 items-center gap-2 underline underline-offset-4"
+                      >
+                        {host(source)}
+                        <ExternalLink className="size-3" aria-hidden="true" />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </aside>
         </div>
       )}
