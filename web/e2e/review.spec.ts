@@ -24,17 +24,17 @@ test("reviews the brief, resume plan, and evidence in one dossier", async ({
   );
   await expect(page.getByTitle("Compiled resume PDF")).toBeVisible();
 
-  await page
+  const plan = page
     .getByRole("group")
     .filter({ hasText: "Bullet plan and why these bullets" })
-    .getByText("Bullet plan and why these bullets")
-    .click();
+    .first();
+  await plan.getByText("Bullet plan and why these bullets").click();
   await expect(
     page.getByText("Lattice is the closest systems match."),
   ).toBeVisible();
   await expect(page.getByText("master.md#projects-lattice").first()).toBeVisible();
   await expect(
-    page.getByText("Missing source 66666666-6666-6666-6666-666666666666"),
+    plan.getByText("Missing source 66666666-6666-6666-6666-666666666666"),
   ).toBeVisible();
 
   const sources = page
@@ -47,6 +47,9 @@ test("reviews the brief, resume plan, and evidence in one dossier", async ({
   await sources.getByText("2 sources").click();
   await expect(page.getByText("Verified source").first()).toBeVisible();
   await expect(sources.getByText("master.md#projects-lattice")).toBeVisible();
+  await expect(
+    sources.getByText("Missing source 66666666-6666-6666-6666-666666666666"),
+  ).toBeVisible();
 });
 
 test("shows curated standard form answers apart from generated drafts", async ({

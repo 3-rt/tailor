@@ -129,9 +129,14 @@ export function ResumeReview({
           {allVerified && sourceCount > 0 && ", all verified"}
         </summary>
         <div className="border-rule grid gap-3 border-t px-4 py-4">
-          {Object.entries(resume.sources).map(([id, source]) => (
-            <Evidence key={id} source={source} />
-          ))}
+          {[...sourceIds].map((id) => {
+            const source = resume.sources[id];
+            return source ? (
+              <Evidence key={id} source={source} />
+            ) : (
+              <MissingEvidence key={id} entryId={id} />
+            );
+          })}
           {resume.plan.dropped.map((reason) => (
             <p key={reason} className="text-destructive text-xs leading-5">
               Dropped by validator: {reason}
@@ -194,6 +199,23 @@ function Evidence({ source }: { source: SourceEvidence }) {
       </p>
       <p className="text-muted-ink mt-1 font-mono leading-5 break-words">
         {source.source_ref}
+      </p>
+    </div>
+  );
+}
+
+function MissingEvidence({ entryId }: { entryId: string }) {
+  return (
+    <div className="border-rule border-t pt-3 text-xs first:border-t-0 first:pt-0">
+      <p className="flex items-center gap-2 font-bold">
+        <CheckCircle2
+          className="text-destructive size-3.5 shrink-0"
+          aria-hidden="true"
+        />
+        Missing source
+      </p>
+      <p className="text-muted-ink mt-1 font-mono leading-5 break-words">
+        Missing source {entryId}
       </p>
     </div>
   );
