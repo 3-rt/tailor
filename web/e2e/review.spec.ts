@@ -39,10 +39,12 @@ test("reviews the brief, resume plan, and evidence in one dossier", async ({
 
   const sources = page
     .getByRole("group")
-    .filter({ hasText: "all verified" })
+    .filter({ hasText: "2 sources" })
     .first();
+  await expect(sources).toBeVisible();
+  await expect(sources).not.toContainText("all verified");
   await expect(sources.getByText("master.md#projects-lattice")).toBeHidden();
-  await sources.getByText("all verified").click();
+  await sources.getByText("2 sources").click();
   await expect(page.getByText("Verified source").first()).toBeVisible();
   await expect(sources.getByText("master.md#projects-lattice")).toBeVisible();
 });

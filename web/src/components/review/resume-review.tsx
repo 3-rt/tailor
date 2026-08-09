@@ -11,8 +11,19 @@ export function ResumeReview({
   jobId: string;
   resume: Resume;
 }) {
-  const sourceCount = Object.keys(resume.sources).length;
-  const allVerified = Object.values(resume.sources).every((s) => s.verified);
+  const bulletEntryIds = [
+    ...resume.plan.roles.flatMap((role) =>
+      role.bullets.map((bullet) => bullet.entry_id),
+    ),
+    ...resume.plan.projects.flatMap((project) =>
+      project.bullets.map((bullet) => bullet.entry_id),
+    ),
+  ];
+  const sourceIds = new Set(bulletEntryIds);
+  const sourceCount = sourceIds.size;
+  const allVerified =
+    sourceCount > 0 &&
+    [...sourceIds].every((entryId) => resume.sources[entryId]?.verified === true);
 
   return (
     <section aria-label="Tailored resume" className="grid gap-6">
