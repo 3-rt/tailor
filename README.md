@@ -41,27 +41,38 @@ Web, API and worker are three ARM64 ECS Fargate services; Postgres, Redis and EF
 
 ## Measured results
 
-Latest paid eval, run in CI on this branch with `claude-opus-5` generating and `claude-sonnet-5` judging:
+Two paid evals ran in CI on this branch, on identical code and the same 30 draft-stage cases, with `claude-opus-5` generating and `claude-sonnet-5` judging. Both are shown, because a single run of a sampled pipeline is not a measurement:
+
+| Measure | Run 1 | Run 2 | Basis |
+| --- | --- | --- | --- |
+| Grounding, LLM judge | 4.86 / 5 | 4.90 / 5 | 30 cases, judged per answer |
+| Voice match, LLM judge | 4.17 / 5 | 4.17 / 5 | the first two runs ever to score this axis, against a 3-sample corpus |
+| Job-description coverage, LLM judge | 3.52 / 5 | 3.50 / 5 | 30 cases, judged per answer |
+| Cases that failed outright | 1 | 0 | a failed case is scored on neither axis |
+| Answers with flagged unsupported claims | 4 | 10 | deterministic count, not a judge score |
+| Answers over a stated limit | 0 | 0 | deterministic count |
+| Citations per answer | 7.43 | 7.93 | deterministic count |
+| Judge-human agreement | **not measured** | **not measured** | 0 human labels exist, so the judge is not calibrated |
+| Retrieval recall@5, hybrid | 0.958 | 0.958 | 12 labelled queries, real Voyage embeddings |
+| Retrieval recall@5, vector only | 0.958 | 0.958 | measured delta 0.000 |
+
+Both runs passed the CI gate against the committed baseline.
 
 | Measure | Value | Basis |
 | --- | --- | --- |
-| Grounding, LLM judge | 4.86 / 5 | 29 of 30 draft-stage cases scored, worst case 2 |
-| Voice match, LLM judge | 4.17 / 5 | same run, the first ever to score this axis, against a 3-sample corpus |
-| Job-description coverage, LLM judge | 3.52 / 5 | same run, worst case 1 |
-| Judge-human agreement | **not measured** | 0 human labels exist, so the judge is not calibrated |
-| Retrieval recall@5, hybrid | 0.958 | 12 labelled queries, real Voyage embeddings |
-| Retrieval recall@5, vector only | 0.958 | same 12 queries, measured delta 0.000 |
 | Normalized edit distance | 0.634, 0.338, 0.119 | 3 accepted edits, in order |
 | Complete four-stage run, wall clock | 233.8 s | 1 uninterrupted run on the deployed AWS stack |
 | Claude-only generation cost per run | $0.80 | same run, published rates, not total cost |
 
-Deterministic counts on the same run: **1 case failed outright**, 4 answers carried visibly flagged unsupported claims, 0 answers were flagged over a stated limit, and answers averaged 7.43 citations.
+**Voice reproduced; the unsupported-claim count did not.** Voice landed at 4.172 and 4.167, a gap of 0.005, which is the most stable of the three axes across the pair. That is agreement between two run means, not the per-case exact-agreement and mean-absolute-error that the grounding and coverage tolerances were derived from, so voice still has no gate tolerance of its own. Read it as two consistent readings from an uncalibrated judge against three accepted answers, which is a thin definition of anybody's voice.
 
-**Voice has exactly one score and no tolerance.** The corpus reached its three-sample minimum only during Day 7, so this is the first run in the project's history where the axis was scored at all rather than skipped. One measurement cannot distinguish a real 4.17 from noise, there is no repeat to derive a tolerance from, and three accepted answers is a thin definition of anybody's voice. Read it as a first reading, not as a result.
+The flagged-unsupported-claim count is the number that moved: 4 answers in one run, 10 in the next, from identical code. That count is deterministic given an answer, so the variance is in what the model generated, not in how it was judged. It is a property of one sample, and quoting a single run's flag count as a quality metric would be wrong.
+
+**The first run's worst cases were noise, not a regression.** Run 1 had one outright failure and a grounding worst case of 2; run 2 had zero failures and a worst case of 4. Neither recurred, so nothing here is evidence of a per-case regression. The pair is a useful reminder that the gate compares means, and that a single red-looking run needs a repeat before anyone acts on it.
 
 **The judge is not calibrated.** Basil has read judge outputs but no human label rows exist, so no judge-human agreement number can be reported. What is measured instead is judge self-consistency across two complete runs of the same 30 cases: grounding agreed exactly on 83% of cases with a mean absolute error of 0.17, and coverage agreed exactly on 73% with a mean absolute error of 0.27, with every score inside one point on both axes. Those two errors are the regression tolerances the CI gate uses. Treat every judge score above as a repeatable automated signal, not as a human-quality measurement.
 
-**The committed baseline is a different measurement, and the gate passed against it.** `api/evals/baselines/current.json` holds grounding 4.90 and coverage 3.37 with voice skipped, recorded on an earlier 20-entry library; the run above used the current 19-entry one, so the two are not a controlled comparison and the baseline was deliberately not rewritten here. Within those tolerances the gate passed. Two differences are worth naming anyway rather than leaving in the diff: one case failed outright where the baseline had none, and grounding's worst case fell from 4 to 2 even though its mean barely moved.
+**The committed baseline is a different measurement.** `api/evals/baselines/current.json` holds grounding 4.90 and coverage 3.37 with voice skipped, recorded on an earlier 20-entry library; both runs above used the current 19-entry one, so they are not a controlled comparison against it and the baseline was deliberately not rewritten here. Coverage is the axis that moved, from 3.37 to 3.50 and 3.52, and a library change is at least as plausible an explanation as anything in the prompts.
 
 **Hybrid retrieval shows no advantage here.** Hybrid and vector-only search return the same recall@5 on this corpus, and both miss the same one of two expected entries on the same retrieval-augmented-generation case. Twelve queries against a small library is not enough to conclude hybrid is useless, but it is enough to say the measured delta is 0.000 and nothing in this repository demonstrates a hybrid win.
 
@@ -180,8 +191,8 @@ The Playwright suite runs against deterministic API mocks and makes no provider 
 ## Limitations and future work
 
 - **The judge is not calibrated.** Zero human labels. Every LLM-judge number here is an automated signal with measured self-consistency and no measured agreement with a human.
-- **Voice, the axis that matters most, has one data point.** Basil's consistent criticism of generated answers is that the openings are too generic, which is a voice problem. It scored 4.17 on its first and only run, against a corpus of three accepted answers, with no repeat to derive a tolerance from and no human calibration behind the judge. A number that high sitting next to a human who is unhappy with the openings is a reason to distrust the number, not the human.
-- **One case failed outright in the latest run**, where the committed baseline had none, and grounding's worst case dropped from 4 to 2. The gate passed on means and tolerances, so a per-case regression like that is currently something a human has to notice.
+- **Voice scores 4.17 and Basil disagrees with it.** His consistent criticism of generated answers is that the openings are too generic, which is a voice problem, and the axis scored 4.17 twice against a corpus of three accepted answers with no human calibration behind the judge. Two consistent readings mean the measurement is stable, not that it is right. A comfortable score sitting next to an unhappy human is a reason to doubt the metric, and the cheapest way to settle it is human labels.
+- **The gate compares means, so it cannot see a single bad case.** One run had an outright failure and a grounding score of 2; the repeat had neither. Both passed. That is the correct outcome for noise, but it also means a genuine per-case regression would pass the same way, and today only a human reading the report would catch it.
 - **The learned rule that addresses that criticism is switched off.** The first extracted voice rule says to avoid opening with scene-setting narrative, and it is `active=false`, so retrieval never injects it. Why it is inactive has not been established; if overlapping extractions silently deactivate earlier rules, that is a memory-lifecycle bug worth finding before flipping the row back on.
 - **MCP is unreachable through the deployed URL.** Next strips the trailing slash and answers 308, FastAPI's mount then answers 307 built from the Host it saw, and the client is sent to an internal Cloud Map hostname it cannot resolve. Every other `/api/*` path works. The likely fix is `skipTrailingSlashRedirect` in `next.config.ts`.
 - **The board is the wrong shape for how applications actually move.** Seven columns, most of them usually empty, and horizontal scroll to hold a handful of cards. Most applications end up submitted, and most postings need only a tailored resume.

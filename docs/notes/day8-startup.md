@@ -89,7 +89,7 @@ Every command below was run from clean installs on 2026-08-08 and exited 0.
 | `uvx cfn-lint==1.53.3 infra/bootstrap.yml infra/app.yml` | clean |
 | `docker build --platform linux/arm64 -t tailor-api:final api` | built |
 | `docker build --platform linux/arm64 --build-arg API_ORIGIN=... -t tailor-web:final web` | built |
-| GitHub checks on PR #8: `api`, `web`, `e2e`, `infra`, `evals` | **all 5 green** |
+| GitHub checks on PR #8: `api`, `web`, `e2e`, `infra`, `evals` | **all 5 green, on both pushes** |
 
 Those counts predate the gate's three fix commits, which added one API assertion and reworked the review Playwright coverage. The authoritative post-fix result is the green CI on PR #8.
 
@@ -103,11 +103,29 @@ The audit passed only after a fix made during this run. `npm audit --omit=dev` b
 
 **Calibration is unmeasured. There are 0 labels.** Basil read eight cases and gave scores verbally, but verbal scores cannot become labels without him typing them, and the labelling command is resumable so partial work is fine. The README says judge-human agreement was not measured and the judge is not human-calibrated. What it reports instead is judge self-consistency across two full 30-case runs: grounding 83% exact agreement at 0.17 mean absolute error, coverage 73% at 0.27, which are the gate tolerances.
 
-**Voice is now scored, once.** The pull request's paid eval ran and scored it for the first time in the project's history: **voice 4.17/5** over 29 scored cases against the three-sample corpus. It is a single-run number with no measured tolerance and no calibration. Do not describe voice as skipped, do not describe it as calibrated, and do not quote it without saying it is one reading.
+**Voice is now scored, twice.** The pull request ran the paid eval two separate times, and both scored voice for the first time in the project's history. Do not describe voice as skipped, do not describe it as calibrated, and do not quote it without saying what kind of measurement it is.
 
-**The paid pull-request eval, in full**: 30 cases, **1 failed**, so 29 scored. Grounding 4.86 (min 2, max 5), voice 4.17 (min 2, max 5), coverage 3.52 (min 1, max 5). Deterministically, 4 answers carried flagged unsupported claims, 0 were over a stated limit, and answers averaged 7.43 citations. Retrieval was unchanged at 0.958 hybrid and 0.958 vector. **The gate passed.**
+| | Run 1 | Run 2 |
+| --- | --- | --- |
+| cases scored | 29 of 30 | 30 of 30 |
+| grounding | 4.86, min 2 | 4.90, min 4 |
+| voice | 4.172, min 2 | 4.167, min 3 |
+| coverage | 3.517, min 1 | 3.500, min 1 |
+| failed cases | 1 | 0 |
+| answers with flagged unsupported claims | 4 | 10 |
+| answers over a stated limit | 0 | 0 |
+| citations per answer | 7.43 | 7.93 |
+| retrieval recall@5 hybrid / vector | 0.958 / 0.958 | 0.958 / 0.958 |
 
-Two things inside that passing result deserve a second look and are in the backlog: one case failed outright where the baseline had none, and grounding's worst case fell from 4 to 2 while the mean moved 0.04. The gate compares means against tolerances, so neither showed up as a failure. The comparison is also not controlled: the committed baseline was measured on the old 20-entry library and this run used the current 19-entry one. **The baseline was deliberately not rewritten**, because the plan excluded a Day 7 baseline rewrite.
+**Both runs passed the gate.** Three things in that pair matter more than the individual numbers.
+
+Voice reproduced to within 0.005. That is agreement between two run means, **not** the per-case exact-agreement and mean-absolute-error that the grounding and coverage tolerances were derived from, so voice still has no tolerance of its own and the gate still cannot protect it. Deriving one needs a per-case comparison of the two reports.
+
+Run 1's outright failure and its grounding score of 2 did not recur, so both were sampling noise rather than a regression. The gate was right to pass. It would also pass a genuine per-case regression, because it only compares means; that question is in the backlog.
+
+The flagged-unsupported-claim count went from 4 to 10 on identical code. That count is deterministic given an answer, so the variance is entirely in what the model generated. Never quote a single run's flag rate.
+
+The comparison against the committed baseline is not controlled either: the baseline was measured on the old 20-entry library and both runs used the current 19-entry one. **The baseline was deliberately not rewritten**, because the plan excluded a Day 7 baseline rewrite.
 
 **Retrieval**: hybrid 0.958, vector 0.958, delta +0.000 over 12 cases, unchanged after the library edit. Do not claim a hybrid advantage.
 
@@ -131,6 +149,7 @@ The same applies to the demo. `docs/demo-script.md` calls out that the compiled 
 
 ## Practical gotchas that cost time
 
+- **Every push to an open pull request re-runs the paid eval, whatever the push contains.** `evals.yml` has `paths` filters, but on a `pull_request` event GitHub evaluates them against the **whole pull-request diff**, not the pushed commit. This PR touches `api/app/evals/**`, so a documentation-only push re-triggered a full 30-case paid run. It cost money during Day 7 for exactly that reason. Batch follow-up commits and push once, or expect to pay each time. `concurrency.cancel-in-progress` only helps while a previous run is still going.
 - **Next 16 refuses a second dev server for the same directory.** A dev server already running this worktree blocks Playwright from starting its own on any port. Kill it, or point `PLAYWRIGHT_PORT` at the one already up. `npm start` on a production build has no such lock and can run alongside it.
 - **`PLAYWRIGHT_PORT`**: `playwright.config.ts` has `reuseExistingServer` on a default port 3000, so the suite silently tests whatever Compose is serving instead of the worktree. Always run `PLAYWRIGHT_PORT=3101 npx playwright test`.
 - **Compose project name**: the running project is `tailor`, configured from the **day6** worktree, sharing volume `tailor_pgdata`. Running `docker compose up` from the day7 worktree creates a second project and collides on port 5432, which would give an empty database. Use `-p tailor`.

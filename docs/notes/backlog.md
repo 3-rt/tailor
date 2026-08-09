@@ -60,17 +60,19 @@ On two of the eight reviewed cases Basil said the evidence was sound but he woul
 
 Nothing currently expresses project preference. Retrieval ranks on similarity, so a well-matched but unwanted project still wins. This is a `preference` memory rather than a code change, but it is worth capturing deliberately because it is the difference between a technically grounded answer and one Basil would actually send.
 
-## Voice now has exactly one score and no tolerance (updated 2026-08-08)
+## Voice has two consistent scores and still no gate tolerance (updated 2026-08-09)
 
-Grounding scored 5 on every case Basil reviewed and coverage varied, so the axis he had criticism about was the one with no score. The pull-request eval on `day7-deployment-readme-demo` scored it for the first time: **voice 4.17/5** over 29 scored cases against a three-sample corpus.
+Grounding scored 5 on every case Basil reviewed and coverage varied, so the axis he had criticism about was the one with no score. Two paid runs on `day7-deployment-readme-demo` scored it: **4.172 then 4.167**, a gap of 0.005.
 
-That does not close the item, it reshapes it. One run cannot separate a real 4.17 from noise, there is no repeat to derive a gate tolerance from, and the judge has no human calibration behind it, so a comfortable-looking score now sits directly next to a human who is still unhappy with how the answers open. The useful next step is a second paid run to measure voice self-consistency the way grounding and coverage already have, which is what would turn 4.17 into a number with a tolerance and let the gate protect the axis. Growing the corpus past three accepted answers matters at least as much.
+That does not close the item, it sharpens it. The pair shows the run *mean* is reproducible; it is not the per-case exact-agreement and mean-absolute-error that the grounding and coverage tolerances were derived from, so voice still has no tolerance and the gate still cannot protect it. Deriving one needs per-case comparison across the two reports, not just their means. The deeper problem is unchanged: a stable 4.17 from an uncalibrated judge sits next to a human who is still unhappy with how the answers open, and only human labels can say which is wrong. Growing the corpus past three accepted answers matters at least as much.
 
-## A per-case regression can pass the gate on means (found 2026-08-08)
+## The gate compares means, so one bad case is invisible (updated 2026-08-09)
 
-The same pull-request run had 1 case fail outright where the committed baseline had 0, and grounding's worst case fell from 4 to 2 while its mean moved only 0.04. The gate compares means against tolerances, so both of those passed unnoticed and a human had to read the report to see them.
+The first pull-request run had 1 outright failure and a grounding worst case of 2, where the committed baseline had 0 and 4. The repeat had neither, so both were sampling noise and the gate was right to pass. That is the useful version of the finding: the gate behaved correctly here, but it would behave identically for a real per-case regression, because it only ever compares means against tolerances.
 
-Worth deciding deliberately: whether the gate should also fail on a new outright failure, or on a per-case drop beyond some threshold. It is not obviously right to gate on min, since one harsh judge call on one case would then block a branch, which is why this is a decision rather than a fix.
+The other number that moved is more interesting. Answers carrying flagged unsupported claims went from 4 to 10 across identical code. That count is deterministic given an answer, so the variance is entirely in what the model generated. Any future claim about the flag rate needs several runs behind it.
+
+Worth deciding deliberately: whether the gate should also fail on a new outright failure, or on a per-case drop beyond some threshold. Gating on a raw minimum is not obviously right, since one harsh judge call would then block a branch, which is why this is a decision rather than a fix.
 
 ## The review dossier marks missing sources with a check-circle icon (cosmetic, found 2026-08-08)
 
