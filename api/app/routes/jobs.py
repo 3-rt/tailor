@@ -174,6 +174,7 @@ def get_resume_pdf(
         path,
         media_type="application/pdf",
         filename=f"resume-{job_id}.pdf",
+        content_disposition_type="inline",
     )
 
 

@@ -95,6 +95,10 @@ export const REVIEW: ReviewPayload = {
               text: "Built an agent orchestration runtime.",
               entry_id: "55555555-5555-5555-5555-555555555555",
             },
+            {
+              text: "Flagged an unsupported detail for review.",
+              entry_id: "66666666-6666-6666-6666-666666666666",
+            },
           ],
         },
       ],

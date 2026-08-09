@@ -478,6 +478,7 @@ def test_resume_pdf_serves_the_compiled_file(
     resp = client.get(f"/jobs/{job.id}/resume.pdf")
     assert resp.status_code == 200
     assert resp.headers["content-type"] == "application/pdf"
+    assert resp.headers["content-disposition"].startswith("inline;")
     assert resp.content.startswith(b"%PDF")
 
 

@@ -87,6 +87,7 @@ export function ResumeReview({
               title={`${role.title}, ${role.org}`}
               meta={`${role.location} | ${role.dates}`}
               bullets={role.bullets}
+              sources={resume.sources}
             />
           ))}
           {resume.plan.projects.map((project) => (
@@ -95,6 +96,7 @@ export function ResumeReview({
               title={project.name}
               meta={`${project.stack} | ${project.dates}`}
               bullets={project.bullets}
+              sources={resume.sources}
             />
           ))}
           <div>
@@ -134,24 +136,32 @@ function PlanSection({
   title,
   meta,
   bullets,
+  sources,
 }: {
   title: string;
   meta: string;
   bullets: Array<{ text: string; entry_id: string }>;
+  sources: Record<string, SourceEvidence>;
 }) {
   return (
     <section>
       <h3 className="text-base font-bold">{title}</h3>
       <p className="text-muted-ink mt-1 text-xs">{meta}</p>
       <ul className="mt-4 grid gap-3">
-        {bullets.map((bullet) => (
-          <li
-            key={`${bullet.entry_id}-${bullet.text}`}
-            className="text-sm leading-6"
-          >
-            {bullet.text}
-          </li>
-        ))}
+        {bullets.map((bullet) => {
+          const source = sources[bullet.entry_id];
+          return (
+            <li
+              key={`${bullet.entry_id}-${bullet.text}`}
+              className="grid gap-2 text-sm leading-6"
+            >
+              <span>{bullet.text}</span>
+              <span className="text-muted-ink font-mono text-[0.68rem] break-words">
+                {source?.source_ref ?? `Missing source ${bullet.entry_id}`}
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
