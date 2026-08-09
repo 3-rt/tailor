@@ -12,7 +12,17 @@ All Day 7 work is in a git worktree, **not** in the root checkout:
 
 The root checkout is still on `main` at Day 6's merge. `api/evals/reports/` is gitignored, so `second.json` and `product-metrics.json` exist only inside the worktree. Any command given to Basil needs the full worktree path; he lost time in Day 7 running things from `~/Projects/tailor/api` and hitting missing files.
 
-Branch `day7-deployment-readme-demo`, 21 commits, working tree clean, pushed to `origin`, reviewed by the no-mistakes gate once at the end of the run, and open as a **draft** pull request. Nothing has been merged; merging is Basil's call.
+Branch `day7-deployment-readme-demo`, working tree clean, pushed to `origin`, reviewed by the no-mistakes gate once at the end of the run, and open as **draft pull request [#8](https://github.com/3-rt/tailor/pull/8)** with all five CI checks green, including the paid eval. Nothing has been merged; merging is Basil's call. The gate created the PR as ready-for-review and it was converted to draft afterwards, because the plan requires a draft.
+
+**The gate found and fixed three real defects**, all in the Day 7 review-UI work, none of which the deterministic suite could catch:
+
+1. **The PDF-first review view downloaded instead of rendering.** `FileResponse` with a `filename=` sets `Content-Disposition: attachment`, so the new iframe triggered a download. Confirmed against the live deployment before authorizing the fix. Now `content_disposition_type="inline"`, with a header assertion in `api/tests/test_jobs_api.py` so it cannot regress.
+2. **Per-bullet provenance had been lost.** The PDF-first rewrite dropped each bullet's `source_ref` and the `Missing source <id>` warning, leaving only an aggregate list, while a code comment still claimed every bullet was traceable. Basil chose to restore the mapping rather than weaken the claim, so it is back inside the collapsed bullet-plan disclosure.
+3. **The source summary could contradict itself.** It counted only `resume.sources`, so an unresolved bullet still produced "1 source, all verified" while the expanded plan showed a missing source. The summary is now derived from the bullet entry ids, the verified claim is suppressed when anything is unresolved, and the disclosure renders an explicit missing-source row so all three surfaces agree.
+
+**The live stack predates those fixes.** It runs the image built during Task 7, so the deployed review page still downloads the PDF rather than rendering it inline. That does not affect the demo, which runs moments 1 through 3 against local Compose, but it does mean a redeploy is needed before anyone judges the deployed UI. The deployment section of the README describes what was verified at the time it was verified, which remains accurate.
+
+One lint warning was approved rather than fixed: `web/AGENTS.md` contains em dashes, but both are emitted verbatim by `next/dist/server/lib/generate-agent-files.js`, and `next dev` rewrites the block, so editing them out only re-creates the change.
 
 ## What only Basil can do now
 
@@ -79,6 +89,9 @@ Every command below was run from clean installs on 2026-08-08 and exited 0.
 | `uvx cfn-lint==1.53.3 infra/bootstrap.yml infra/app.yml` | clean |
 | `docker build --platform linux/arm64 -t tailor-api:final api` | built |
 | `docker build --platform linux/arm64 --build-arg API_ORIGIN=... -t tailor-web:final web` | built |
+| GitHub checks on PR #8: `api`, `web`, `e2e`, `infra`, `evals` | **all 5 green** |
+
+Those counts predate the gate's three fix commits, which added one API assertion and reworked the review Playwright coverage. The authoritative post-fix result is the green CI on PR #8.
 
 The audit passed only after a fix made during this run. `npm audit --omit=dev` began failing on GHSA-2v37-7h3g-55p8, nanoid below 3.3.17, which reaches production through `next@16.3.0` pinning `postcss@8.5.23`. `npm audit fix` resolved it inside the existing range, so no manifest change was needed. Day 7's earlier green audit was not wrong; the advisory landed after it.
 
@@ -90,7 +103,11 @@ The audit passed only after a fix made during this run. `npm audit --omit=dev` b
 
 **Calibration is unmeasured. There are 0 labels.** Basil read eight cases and gave scores verbally, but verbal scores cannot become labels without him typing them, and the labelling command is resumable so partial work is fine. The README says judge-human agreement was not measured and the judge is not human-calibrated. What it reports instead is judge self-consistency across two full 30-case runs: grounding 83% exact agreement at 0.17 mean absolute error, coverage 73% at 0.27, which are the gate tolerances.
 
-**Voice is unscored but not blocked.** `MIN_VOICE_SAMPLES = 3` and the corpus has 3, so the pull request's paid eval will score voice automatically. It will be a single-run number with no measured tolerance and no calibration. Do not describe voice as skipped, and do not describe it as calibrated.
+**Voice is now scored, once.** The pull request's paid eval ran and scored it for the first time in the project's history: **voice 4.17/5** over 29 scored cases against the three-sample corpus. It is a single-run number with no measured tolerance and no calibration. Do not describe voice as skipped, do not describe it as calibrated, and do not quote it without saying it is one reading.
+
+**The paid pull-request eval, in full**: 30 cases, **1 failed**, so 29 scored. Grounding 4.86 (min 2, max 5), voice 4.17 (min 2, max 5), coverage 3.52 (min 1, max 5). Deterministically, 4 answers carried flagged unsupported claims, 0 were over a stated limit, and answers averaged 7.43 citations. Retrieval was unchanged at 0.958 hybrid and 0.958 vector. **The gate passed.**
+
+Two things inside that passing result deserve a second look and are in the backlog: one case failed outright where the baseline had none, and grounding's worst case fell from 4 to 2 while the mean moved 0.04. The gate compares means against tolerances, so neither showed up as a failure. The comparison is also not controlled: the committed baseline was measured on the old 20-entry library and this run used the current 19-entry one. **The baseline was deliberately not rewritten**, because the plan excluded a Day 7 baseline rewrite.
 
 **Retrieval**: hybrid 0.958, vector 0.958, delta +0.000 over 12 cases, unchanged after the library edit. Do not claim a hybrid advantage.
 

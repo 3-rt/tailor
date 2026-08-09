@@ -139,11 +139,11 @@ Then the evidence. **Do not open a report file.** Show these four things only:
 | Time | Action | Expected on screen |
 | --- | --- | --- |
 | 4:40 | The green CI check on the GitHub pull request | Deterministic API tests, web build, mocked Playwright, CloudFormation lint, production image builds |
-| 4:50 | The measured results table in `README.md` | Grounding 4.90/5 and coverage 3.37/5 over 30 draft-stage cases |
+| 4:50 | The measured results table in `README.md` | Grounding 4.86/5, voice 4.17/5, coverage 3.52/5 over 30 draft-stage cases |
 | 5:00 | The same table, retrieval row | recall@5 of 0.958 over 12 labelled queries, hybrid and vector identical |
 | 5:10 | `docs/assets/edit-distance.svg` | Three accepted edits at 63.4%, 33.8%, 11.9% |
 
-**Say, and do not soften it:** the judge is not calibrated. There are zero human labels, so there is no judge-human agreement number. What is measured is that the judge agrees with itself across two full runs within 0.17 and 0.27 mean absolute error, and those two numbers are the regression tolerances CI gates on. Voice, which is the axis I actually have complaints about, has no score yet. Hybrid retrieval shows no advantage over vector-only on this corpus, delta zero. And the three edit-distance points fall, but no learned memory had been applied to those drafts, so that is an observation, not proof the loop works.
+**Say, and do not soften it:** the judge is not calibrated. There are zero human labels, so there is no judge-human agreement number. What is measured is that the judge agrees with itself across two full runs within 0.17 and 0.27 mean absolute error, and those two numbers are the regression tolerances CI gates on. Voice, which is the axis I actually have complaints about, has exactly one score, 4.17 out of 5, from a corpus of three accepted answers, so it has no tolerance behind it and I do not yet believe it. Hybrid retrieval shows no advantage over vector-only on this corpus, delta zero. And the three edit-distance points fall, but no learned memory had been applied to those drafts, so that is an observation, not proof the loop works.
 
 That paragraph is the most valuable thirty seconds in the demo. An interviewer who hears a candidate name the limits of their own eval trusts every other number more.
 

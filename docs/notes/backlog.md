@@ -60,9 +60,21 @@ On two of the eight reviewed cases Basil said the evidence was sound but he woul
 
 Nothing currently expresses project preference. Retrieval ranks on similarity, so a well-matched but unwanted project still wins. This is a `preference` memory rather than a code change, but it is worth capturing deliberately because it is the difference between a technically grounded answer and one Basil would actually send.
 
-## Voice is the unmeasured axis and Basil's main complaint is a voice problem
+## Voice now has exactly one score and no tolerance (updated 2026-08-08)
 
-Grounding scored 5 on every case Basil reviewed and coverage varied, so the axis he had criticism about is the one with no score. Voice is unscored because no paid run has been executed against a three-sample corpus, not because the corpus is too small; it reached three samples on Day 7. Any future paid run scores it automatically. Until then the honest README position is that the strongest signal about answer quality is a human observation with no metric behind it.
+Grounding scored 5 on every case Basil reviewed and coverage varied, so the axis he had criticism about was the one with no score. The pull-request eval on `day7-deployment-readme-demo` scored it for the first time: **voice 4.17/5** over 29 scored cases against a three-sample corpus.
+
+That does not close the item, it reshapes it. One run cannot separate a real 4.17 from noise, there is no repeat to derive a gate tolerance from, and the judge has no human calibration behind it, so a comfortable-looking score now sits directly next to a human who is still unhappy with how the answers open. The useful next step is a second paid run to measure voice self-consistency the way grounding and coverage already have, which is what would turn 4.17 into a number with a tolerance and let the gate protect the axis. Growing the corpus past three accepted answers matters at least as much.
+
+## A per-case regression can pass the gate on means (found 2026-08-08)
+
+The same pull-request run had 1 case fail outright where the committed baseline had 0, and grounding's worst case fell from 4 to 2 while its mean moved only 0.04. The gate compares means against tolerances, so both of those passed unnoticed and a human had to read the report to see them.
+
+Worth deciding deliberately: whether the gate should also fail on a new outright failure, or on a per-case drop beyond some threshold. It is not obviously right to gate on min, since one harsh judge call on one case would then block a branch, which is why this is a decision rather than a fix.
+
+## The review dossier marks missing sources with a check-circle icon (cosmetic, found 2026-08-08)
+
+`web/src/components/review/resume-review.tsx` uses `CheckCircle2` for verified sources, unverified sources and, since the Day 7 gate fixes, missing ones. A check mark for "Missing source" reads wrong at a glance, and the missing row also prints the phrase twice, once as its heading and once in its body. Both are one-line fixes; neither is urgent, because the path only renders when the tailor validator has already failed to drop an unresolved bullet.
 
 ## MCP is unreachable through the deployed web rewrite (found in the Day 7 smoke)
 
