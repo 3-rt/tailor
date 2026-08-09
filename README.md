@@ -127,7 +127,7 @@ Three ARM64 ECS Fargate services in `ca-central-1`: a public Next.js service beh
 
 Verified against the live stack:
 
-- HTTPS through the ALB with a valid ACM certificate, and the board loading through the web service's `/api` rewrite
+- HTTPS with a certificate that verifies for `tailor.basilliu.dev`, and the board loading through the web service's `/api` rewrite
 - all 9 Alembic migrations against RDS, including `CREATE EXTENSION vector`
 - `rediss://` TLS queueing, with the worker reaching its polling loop
 - the library seeded from S3, 19 entries imported, and the seed object deleted
@@ -136,9 +136,9 @@ Verified against the live stack:
 - EFS persistence: after the API task was killed, its replacement served a byte-identical PDF with the same sha256
 - direct connections to task public IPs, to RDS and to Redis all refused
 
-Not verified through the deployed URL: the MCP endpoint. The MCP server itself passed its checks in a live container, returning 401 unauthenticated, 421 for an unlisted Host and 403 for an unlisted Origin, but the public route to it is broken. See limitations.
+Two things are not true of the deployment yet. **`tailor.basilliu.dev` does not resolve**: the ACM certificate is issued and the TLS chain verifies for that name, but the second DNS record pointing the host at the load balancer has not been added, so the stack is reachable only through the load balancer's own hostname. And **the MCP endpoint is not reachable through the deployed URL**; the MCP server itself passed its checks in a live container, returning 401 unauthenticated, 421 for an unlisted Host and 403 for an unlisted Origin, but the public route to it is broken. See limitations.
 
-Cost while `tailor-app` is up is roughly $0.13 per hour measured over the first live day, dominated by three Fargate tasks, RDS, ElastiCache and the ALB. Stopping the ECS services saves only the Fargate share; RDS, ElastiCache, EFS and the ALB bill regardless. Teardown means deleting the stack, and section 11 of the runbook is the exact procedure.
+Cost while `tailor-app` is up is roughly $0.13 per hour, dominated by three Fargate tasks, RDS, ElastiCache and the ALB. That is one coarse console reading over the first live day, consistent with the $0.12 per hour published-rate estimate in the runbook; the Cost Explorer API still returns near-zero for this account, so do not read it as a precise figure. Stopping the ECS services saves only the Fargate share, because RDS, ElastiCache, EFS and the ALB bill regardless, so teardown means deleting the stack. Section 11 of the runbook is the exact procedure.
 
 ## Local setup
 

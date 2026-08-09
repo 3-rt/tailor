@@ -1,6 +1,6 @@
 # Day 8 startup and handoff
 
-Written 2026-08-09. Day 7 executed Tasks 0 through 7 of `docs/plans/2026-08-03-day7-deployment-readme-and-demo.md`. Tasks 8 and 9 remain. **The AWS stack is live and Basil chose to leave it up**, so read the cost section before anything else.
+Written 2026-08-08. Day 7 is complete: all ten tasks of `docs/plans/2026-08-03-day7-deployment-readme-and-demo.md` are executed except the parts only Basil can do. **The AWS stack is live and Basil chose to leave it up**, so read the cost section before anything else.
 
 ## Read this first: where you are working
 
@@ -10,57 +10,91 @@ All Day 7 work is in a git worktree, **not** in the root checkout:
 /Users/basilliu/Projects/tailor/.worktrees/day7-deployment-readme-demo
 ```
 
-The root checkout is still on `main` at Day 6's merge. `api/evals/reports/` is gitignored, so `second.json` exists only inside the worktree. Any command given to Basil needs the full worktree path; he lost time in Day 7 running things from `~/Projects/tailor/api` and hitting missing files.
+The root checkout is still on `main` at Day 6's merge. `api/evals/reports/` is gitignored, so `second.json` and `product-metrics.json` exist only inside the worktree. Any command given to Basil needs the full worktree path; he lost time in Day 7 running things from `~/Projects/tailor/api` and hitting missing files.
 
-Branch `day7-deployment-readme-demo`, 18 commits, all pushed to `origin`, working tree clean. No pull request opened yet and the no-mistakes gate has **not** been run.
+Branch `day7-deployment-readme-demo`, 21 commits, working tree clean, pushed to `origin`, reviewed by the no-mistakes gate once at the end of the run, and open as a **draft** pull request. Nothing has been merged; merging is Basil's call.
+
+## What only Basil can do now
+
+1. **Record and publish the demo.** This is the actual deliverable per `docs/CONTEXT.md`. `docs/demo-script.md` is the six-minute shot list, and it names its own prerequisites. Then replace the "not published yet" line at the top of `README.md` with the URL.
+2. **Add the missing Namecheap CNAME**, or the deployment segment of the demo cannot be filmed. Details below.
+3. **Merge the pull request** when he is satisfied.
+4. **Decide teardown**, or let the recorded deadline below take effect.
+5. **Optionally label eval cases**, which is the only way judge-human agreement stops being zero.
 
 ## The AWS stack is live and costing credit
 
-`tailor-app` is `CREATE_COMPLETE`, created `2026-08-07T15:13:44Z`. Three ECS services at 1/1.
+`tailor-app` is `CREATE_COMPLETE`, created `2026-08-07T15:13:44Z`. Three ECS services at 1/1, verified healthy again on 2026-08-08: `https://<LoadBalancerDns>/` returns 200 and `/api/health/ready` returns `{"status":"ready"}`.
 
-Measured, not estimated: **usage $4.35, credits −$4.35, net $0.00** to Basil. His new-account credits are absorbing it at roughly **$0.131/hour**, about $3.15/day of credit.
+Roughly **$0.13 per hour**, about $3.15 of credit a day. That is one coarse console reading over the first live day, consistent with the $0.12 per hour published-rate estimate in `infra/README.md`. The Cost Explorer API returns near-zero for every service on this account, so there is currently no second source to check it against.
 
-**The budget alarm cannot protect him.** `tailor-monthly` reports actual spend `0.0` because budgets track net cost after credits, so the 50/80/100 percent email alerts stay silent until credits are exhausted. The only real control is deleting the stack. There is no API for the remaining credit balance; check Billing then Credits in the console, and note credits usually expire on a fixed date regardless of use.
+**The budget alarm cannot protect him.** `tailor-monthly` exists with an $80 limit and reports actual spend `0.0`, because budgets track net cost after credits, so the 50/80/100 percent email alerts stay silent until credits are exhausted. The only real control is deleting the stack. There is no API for the remaining credit balance; check Billing then Credits in the console, and note credits usually expire on a fixed date regardless of use.
 
-Teardown is in `infra/README.md` section 11. Deleting only the ECS services saves about half; RDS, ElastiCache and the ALB bill regardless.
+**Teardown deadline: 2026-08-14.** That is one week from stack creation. Delete `tailor-app` on or before that date unless Basil deliberately extends it. Teardown is section 11 of `infra/README.md`; deleting only the ECS services saves about half, because RDS, ElastiCache, EFS and the ALB bill regardless.
+
+The load balancer allows exactly one `/32`, currently `203.0.113.7/32`, which still matches Basil's public IP as of this note. A home IP changes; if the deployed URL ever hangs with no error, check that first. Do not widen the group to make something work.
 
 ## What is proven on AWS, against the real stack
 
 - All 9 Alembic migrations ran against RDS including `CREATE EXTENSION vector`, which needed `MasterUsername: tailor` for `rds_superuser`
 - `rediss://` TLS works: `worker ready, polling tailor:runs`
 - HTTPS through the ALB, the web `/api` rewrite, and `/health/ready` returning `ready`
-- Library seeded from S3: `imported 19, deleted 0`, seed object deleted, bucket empty
+- The certificate chain verifies for `tailor.basilliu.dev`, confirmed with a local resolve override since public DNS does not resolve yet
+- Library seeded from S3: `imported 19, deleted 0`, seed object deleted, bucket confirmed empty again on 2026-08-08 (0 objects)
 - Real Voyage retrieval on the deployed API, `master.md#projects-tailor` in the top 3
-- **One complete four-stage run**: 233.8s wall, **$0.80 Claude cost**, stages ingest 7.6s, research 64.7s, tailor 67.6s, draft 93.5s
+- **One complete four-stage run**: 233.8s wall, **$0.8019 Claude cost**, stages ingest 7.6s, research 64.7s, tailor 67.6s, draft 93.5s. Re-exported from RDS on 2026-08-08 through a one-off `aws ecs run-task` writing to `/dev/stdout`, so these are reproducible from the live database rather than transcribed
 - PDF: 103,958 bytes, valid PDF 1.7
 - **EFS persistence**: byte-identical PDF, same sha256, from a replacement task after the original was killed
 - Direct connections to task public IPs, RDS and Redis all refused
 
 ## Known defects, in priority order
 
-**MCP is unreachable through the deployed URL.** `/api/mcp/` chains 308 then 307 and lands on `http://api.tailor.local:8000/mcp/`, leaking an internal Cloud Map hostname to an external client that cannot resolve it. Every other `/api/*` path works. The MCP server itself is fine: 401, 421 and 403 all verified, token injected at 48 characters. Likely fix is `skipTrailingSlashRedirect: true` in `next.config.ts`, verified against `node_modules/next/dist/docs/` first. **Demo Moment 3 cannot run against the deployed URL until this is fixed**; locally only. Fixing needs a web rebuild, a new ECR tag, and a stack update, roughly 15 minutes. Basil has not decided whether to spend it.
+**Namecheap CNAME still missing.** The ACM certificate for `tailor.basilliu.dev` is ISSUED and valid to 2027-02-19, and the validation CNAME is in place, but the **second record does not exist**: host `tailor`, type CNAME, value `tailor-LoadB-o2fm1LtPgcWU-1840241760.ca-central-1.elb.amazonaws.com`, no trailing dot. Until it exists `dig +short tailor.basilliu.dev` returns nothing and everything must be reached through the load balancer hostname. Namecheap's Host field is relative to the domain and its Value takes no trailing dot; getting either wrong makes DNS silently never resolve. Namecheap logs out often, so Basil must sign in first, and no agent may enter his credentials.
 
-**The board is the wrong shape.** Seven columns, five empty, horizontal scroll to hold three applications. Basil's own reasoning: most applications end up in submitted, and most jobs need only a resume without research. Deliberately not attempted on Day 7 because it is a redesign, not a tweak.
+**MCP is unreachable through the deployed URL.** `/api/mcp/` chains 308 then 307 and lands on `http://api.tailor.local:8000/mcp/`, leaking an internal Cloud Map hostname to an external client that cannot resolve it. Every other `/api/*` path works. The MCP server itself is fine: 401, 421 and 403 all verified, token injected at 48 characters. Likely fix is `skipTrailingSlashRedirect: true` in `next.config.ts`, verified against `node_modules/next/dist/docs/` first. Demo Moment 3 therefore runs against local Compose, which `docs/demo-script.md` states explicitly. Fixing needs a web rebuild, a new ECR tag, and a stack update, roughly 15 minutes.
+
+**The board is the wrong shape.** Seven columns, most of them usually empty, horizontal scroll below about 1980px. Basil's own reasoning: most applications end up in submitted, and most jobs need only a resume without research. Deliberately not attempted, because it is a redesign, not a tweak. The README screenshot is captured at 2100px so all seven columns fit; that is a framing choice for the still, not a fix.
 
 **No read-only view for an already-submitted application.** Answered questions collapse, but the page is still an editor with Save buttons. Basil asked for this directly.
 
 **No first-run guidance.** Entering the app gives no direction about what to do.
 
-**The extracted opening voice rule is `active=false`.** It reads "avoid opening with scene-setting narrative", which is exactly Basil's main criticism of the drafts, and it is switched off so retrieval never injects it. He chose not to reactivate it yet because he wants to see what the system generates as-is. Establish *why* it is inactive before changing behaviour; if overlapping extractions silently deactivate earlier rules that is a memory-lifecycle bug.
+**The extracted opening voice rule is `active=false`.** It reads "avoid opening with scene-setting narrative", which is exactly Basil's main criticism of the drafts, and it is switched off so retrieval never injects it. Establish *why* it is inactive before changing behaviour; if overlapping extractions silently deactivate earlier rules, that is a memory-lifecycle bug.
 
 Full detail for all of these is in `docs/notes/backlog.md`.
 
+## Verification, as of this note
+
+Every command below was run from clean installs on 2026-08-08 and exited 0.
+
+| Command | Result |
+| --- | --- |
+| `cd api && uv sync --locked && uv run ruff check` | clean |
+| `cd api && uv run pytest -q` | **470 passed** |
+| `cd web && npm ci && npx tsc --noEmit` | clean |
+| `cd web && npx eslint .` | clean |
+| `cd web && npm run build` | clean |
+| `cd web && PLAYWRIGHT_PORT=3101 npx playwright test` | **20 passed** |
+| `cd web && npm audit --omit=dev --audit-level=high` | **0 vulnerabilities** |
+| `uvx cfn-lint==1.53.3 infra/bootstrap.yml infra/app.yml` | clean |
+| `docker build --platform linux/arm64 -t tailor-api:final api` | built |
+| `docker build --platform linux/arm64 --build-arg API_ORIGIN=... -t tailor-web:final web` | built |
+
+The audit passed only after a fix made during this run. `npm audit --omit=dev` began failing on GHSA-2v37-7h3g-55p8, nanoid below 3.3.17, which reaches production through `next@16.3.0` pinning `postcss@8.5.23`. `npm audit fix` resolved it inside the existing range, so no manifest change was needed. Day 7's earlier green audit was not wrong; the advisory landed after it.
+
 ## Evidence state, and what can honestly be claimed
 
-**Local database** has Basil's 3 accepted edits, normalized distances **0.634, 0.338, 0.119**, and a voice corpus of 3 samples. `docs/assets/edit-distance.svg` is rendered from them and committed.
+**Local database** has Basil's 3 accepted edits, normalized distances **0.634, 0.338, 0.119**, and a voice corpus of 3 samples. `docs/assets/edit-distance.svg` is rendered from them and committed. Both the metrics export and the SVG were regenerated during this run and reproduce byte-identical, so the figure in the README is verifiably derived from the database and not hand-written.
 
 **Deployed database** has the one complete run and its latency and cost, but zero edits. Each database honestly reports only what it holds; the exporter nulls the other section with a stated reason rather than zero-filling.
 
-**Calibration is unmeasured. There are 0 labels.** Basil read eight cases and gave scores verbally, but verbal scores cannot become labels without him typing them, and the labelling command is resumable so partial work is fine. Until then the README must say judge-human agreement was not measured and the judge is not human-calibrated.
+**Calibration is unmeasured. There are 0 labels.** Basil read eight cases and gave scores verbally, but verbal scores cannot become labels without him typing them, and the labelling command is resumable so partial work is fine. The README says judge-human agreement was not measured and the judge is not human-calibrated. What it reports instead is judge self-consistency across two full 30-case runs: grounding 83% exact agreement at 0.17 mean absolute error, coverage 73% at 0.27, which are the gate tolerances.
 
 **Voice is unscored but not blocked.** `MIN_VOICE_SAMPLES = 3` and the corpus has 3, so the pull request's paid eval will score voice automatically. It will be a single-run number with no measured tolerance and no calibration. Do not describe voice as skipped, and do not describe it as calibrated.
 
 **Retrieval**: hybrid 0.958, vector 0.958, delta +0.000 over 12 cases, unchanged after the library edit. Do not claim a hybrid advantage.
+
+**Baseline**: grounding 4.90/5, coverage 3.37/5, 0 failed cases, 6 answers with flagged unsupported claims, 1 over limit, 7.8 citations per answer.
 
 The `r01-langgraph` retrieval case gained `master.md#projects-tailor` on Basil's explicit approval, and the measured recall did not move.
 
@@ -72,38 +106,22 @@ The Tailor-facing library comes from `~/Documents/Resumes/content/master-tailor.
 
 The two files will drift. There is no sync mechanism. That is recorded in the backlog.
 
-## Remaining work
+## Repository safety
 
-**Task 8**: rewrite `README.md` around measured evidence, write `docs/demo-script.md` as a six-minute three-moment shot list, embed the edit-distance figure. Order and honesty constraints are in the plan. Do not claim a hybrid advantage, a calibrated judge, or a deployed MCP.
+**This repository is not safe to make public.** The vendored resume template `api/app/tailor/template.tex` still carries Basil's real phone number and email, and the `TAILOR_EVAL_CORPUS` secret holds real application answers. Gitignoring the corpus and keeping metrics aggregate-only are necessary, not sufficient. The README says this in as many words. A sanitized public mirror is separate work.
 
-**Task 9**: full deterministic suite from clean installs, privacy scan, one `git push no-mistakes day7-deployment-readme-demo`, then push to `origin` and open a **draft** pull request. Never merge.
+The same applies to the demo. `docs/demo-script.md` calls out that the compiled resume PDF shows the template's real contact details on camera and asks Basil to decide deliberately, before the PDF is on screen, rather than discovering it mid-recording.
 
-**Basil's items, which no agent can do**: record and publish the demo (the actual deliverable per `docs/CONTEXT.md`), merge the pull request, decide teardown, add the Namecheap CNAME, and optionally the labelling.
+## Practical gotchas that cost time
 
-## Namecheap
-
-The ACM certificate for `tailor.basilliu.dev` is **ISSUED** and valid to 2027-02-19. The validation CNAME is in place. The **second record is missing**: host `tailor`, type CNAME, value `tailor-LoadB-o2fm1LtPgcWU-1840241760.ca-central-1.elb.amazonaws.com`, no trailing dot. Until it exists the hostname does not resolve and everything must be reached through the ALB DNS name with `curl -k`. Namecheap logs out often; Basil must sign in before an agent can add it, and no agent may enter his credentials.
-
-Namecheap's Host field is relative to the domain and its Value takes no trailing dot. Getting either wrong makes DNS silently never resolve.
-
-## Practical gotchas that cost time on Day 7
-
-- **`PLAYWRIGHT_PORT`**: `playwright.config.ts` had `reuseExistingServer` on a fixed port 3000, so the suite silently tested whatever Compose was serving instead of the worktree. Always run `PLAYWRIGHT_PORT=3101 npx playwright test`. A manually started dev server on the same port also blocks Playwright from starting its own.
-- **A dev server may still be running on port 3102** for Basil's UI review. Compose serves the older UI on 3000; those are different code.
-- **Compose project name**: the running project is `tailor`, configured from the **day6** worktree, sharing volume `tailor_pgdata`. Running `docker compose up` from the day7 worktree creates a second project and collides on port 5432, which would give an empty database. Use `-p tailor`, or run a container directly on the `tailor_default` network.
+- **Next 16 refuses a second dev server for the same directory.** A dev server already running this worktree blocks Playwright from starting its own on any port. Kill it, or point `PLAYWRIGHT_PORT` at the one already up. `npm start` on a production build has no such lock and can run alongside it.
+- **`PLAYWRIGHT_PORT`**: `playwright.config.ts` has `reuseExistingServer` on a default port 3000, so the suite silently tests whatever Compose is serving instead of the worktree. Always run `PLAYWRIGHT_PORT=3101 npx playwright test`.
+- **Compose project name**: the running project is `tailor`, configured from the **day6** worktree, sharing volume `tailor_pgdata`. Running `docker compose up` from the day7 worktree creates a second project and collides on port 5432, which would give an empty database. Use `-p tailor`.
 - **The push hook false-positives on `main` as a substring.** A commit body containing "remains" or "maintenance" blocks the whole command. Keep `git push` in its own invocation.
 - **ECR tags are immutable.** A failed manifest push can leave a tag pointing at a 167-byte attestation stub. Verify with `docker buildx imagetools inspect --raw` before deploying; a real API image is about 285 MB with 10 layers.
 - **Check response field names, do not guess them.** Day 7 lost time three times assuming `board_status`, `version` and `pdf_path`; the real keys were `status` and a nested resume object.
 - `aws cloudformation deploy` exceeds the 10-minute tool timeout. Run it backgrounded and poll `describe-stacks`.
 - A `ROLLBACK_COMPLETE` stack cannot be updated; it must be deleted first.
+- **To read the deployed database without opening a port**, run a one-off task with a command override and write to `/dev/stdout`, then read CloudWatch. That is how the deployed metrics were re-exported.
 
-## Test and verification counts
-
-- `cd api && uv run pytest -q`: **470 passed**
-- `cd api && uv run ruff check`: clean
-- `cd web && npx tsc --noEmit`, `npx eslint .`: clean
-- `cd web && PLAYWRIGHT_PORT=3101 npx playwright test`: **20 passed**
-- `cd web && npm audit --omit=dev --audit-level=high`: **exit 0, 0 vulnerabilities**
-- `uvx cfn-lint==1.53.3 infra/bootstrap.yml infra/app.yml`: clean
-
-All three GitHub repository secrets are set, so the draft pull request will trigger one paid 30-case eval. That run will also score voice for the first time. It gates against the Day 6 baseline, which was measured on the old 20-entry library; a red gate there is information, not necessarily a regression.
+The three GitHub repository secrets are set, so the draft pull request triggers one paid 30-case eval. That run also scores voice for the first time. It gates against the Day 6 baseline, which was measured on the old 20-entry library; a red gate there is information, not necessarily a regression.

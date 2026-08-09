@@ -158,6 +158,8 @@ That paragraph is the most valuable thirty seconds in the demo. An interviewer w
 | 5:20 | Browser to `https://tailor.basilliu.dev`, click the padlock | Valid ACM certificate, the board loading over HTTPS |
 | 5:35 | The architecture diagram in `README.md` | Three ARM64 Fargate services, RDS with pgvector, TLS ElastiCache, EFS, private providers |
 
+**Blocking prerequisite for the 5:20 shot.** `tailor.basilliu.dev` does not resolve today. The certificate is issued and the TLS chain verifies for that name, but the Namecheap record pointing the host at the load balancer is missing: host `tailor`, type CNAME, value the `LoadBalancerDns` stack output, no trailing dot. Add it and confirm `dig +short tailor.basilliu.dev` returns the load balancer **before** you start recording. Also re-check the load balancer's `/32` allowlist against your current public IP; a home IP changes and a stale allowlist times the shot out with no error message.
+
 **Say:** three ARM64 Fargate services in `ca-central-1` behind an HTTPS load balancer, Postgres with pgvector for state and vectors, TLS Redis for the queue, and EFS so a compiled resume survives the task that made it. It is single-user by design: the load balancer accepts one IP address, and there is no public route to any task. Two CloudFormation templates and a runbook bring it up from nothing.
 
 **Do not claim MCP works here.** If asked, the honest line is that every other route works through the deployed URL and MCP is one redirect fix away.
