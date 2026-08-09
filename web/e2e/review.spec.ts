@@ -108,19 +108,33 @@ test("saves an answer edit and shows the extracted memory", async ({ page }) => 
     .getByLabel("Accepted answer")
     .fill("I build reliable agent systems end to end.");
   await expect(editor).toContainText("8 words");
-  await editor.getByRole("button", { name: "Save accepted answer" }).click();
+  await editor.getByRole("button", { name: "Save" }).click();
 
   await expect(editor).toContainText("Learning from this edit");
   await expect(page.getByText("Emphasize end-to-end ownership.")).toBeVisible();
-  await expect(editor).toContainText("Edit distance");
+  // The edit distance is still recorded server-side and still drives the figure; it is deliberately
+  // no longer shown, because it is an eval metric and means nothing to someone writing an answer.
+  await expect(editor).not.toContainText("Edit distance");
 });
 
-test("shows citations and unsupported claims beside the generated answer", async ({
+test("offers a copy button, since the answer's destination is another site's form", async ({
   page,
 }) => {
   const editor = page.getByRole("region", { name: "Answer: Why us?" });
+  await expect(editor.getByRole("button", { name: "Copy" })).toBeVisible();
+});
+
+test("keeps citations one disclosure away and flagged claims always visible", async ({
+  page,
+}) => {
+  const editor = page.getByRole("region", { name: "Answer: Why us?" });
+
+  // toContainText alone would pass on a closed <details>, since the text is still in the DOM.
+  // Visibility is the assertion that actually distinguishes collapsed from shown.
+  await expect(editor.getByText("Verified claim").first()).toBeHidden();
+  await editor.getByText(/cited claims?, each traced/).click();
+  await expect(editor.getByText("Verified claim").first()).toBeVisible();
   await expect(editor).toContainText("master.md#projects-lattice");
-  await expect(editor).toContainText("Verified claim");
 });
 
 test("shows which learned rules produced an answer", async ({ page }) => {
