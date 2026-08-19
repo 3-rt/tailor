@@ -16,3 +16,5 @@ api/evals/reports/
 # Committed fixtures live in api/tests/fixtures/ and describe a fictional person.
 api/evals/corpus/library_snapshot.jsonl
 api/evals/corpus/voice_samples.jsonl
+# Built from real postings Basil applied to, so it names real companies and their requirements.
+api/evals/corpus/jd_cases.jsonl

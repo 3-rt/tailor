@@ -99,6 +99,12 @@ def _ci_summary(report: dict) -> dict:
     }
 
 
+# Corpus files that carry Basil's own material or real company postings. They are gitignored and
+# reach CI only through the TAILOR_EVAL_CORPUS secret. The packer and the unpack allowlist read the
+# same tuple so a file can never be packed without also being accepted on the way back out.
+PRIVATE_CORPUS_FILES = ("library_snapshot.jsonl", "voice_samples.jsonl", "jd_cases.jsonl")
+
+
 @cli.command("pack-secret")
 def pack_secret():
     """Print the compressed corpus blob for the TAILOR_EVAL_CORPUS secret."""
@@ -109,7 +115,7 @@ def pack_secret():
 
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w") as archive:
-        for name in ("library_snapshot.jsonl", "voice_samples.jsonl"):
+        for name in PRIVATE_CORPUS_FILES:
             source = corpus_dir() / name
             if source.exists():
                 archive.add(source, arcname=name)
@@ -137,7 +143,7 @@ def unpack_secret():
         for member in members:
             if (
                 member.name
-                not in {"library_snapshot.jsonl", "voice_samples.jsonl"}
+                not in set(PRIVATE_CORPUS_FILES)
                 or not member.isfile()
             ):
                 raise ValueError(
