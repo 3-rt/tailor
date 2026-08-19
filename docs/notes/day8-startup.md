@@ -42,7 +42,7 @@ Roughly **$0.13 per hour**, about $3.15 of credit a day. That is one coarse cons
 
 **Teardown deadline: 2026-08-14.** That is one week from stack creation. Delete `tailor-app` on or before that date unless Basil deliberately extends it. Teardown is section 11 of `infra/README.md`; deleting only the ECS services saves about half, because RDS, ElastiCache, EFS and the ALB bill regardless.
 
-The load balancer allows exactly one `/32`, currently `203.0.113.7/32`, which still matches Basil's public IP as of this note. A home IP changes; if the deployed URL ever hangs with no error, check that first. Do not widen the group to make something work.
+The load balancer allows exactly one `/32`, set to Basil's home public IP (read the live value from the stack parameter or the security group; it is deliberately not written down here, because this repository is public). A home IP changes; if the deployed URL ever hangs with no error, check that first. Do not widen the group to make something work.
 
 ## What is proven on AWS, against the real stack
 

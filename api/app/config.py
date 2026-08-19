@@ -35,6 +35,15 @@ class Settings(BaseSettings):
     # Shared secret for the MCP endpoint. Empty leaves /mcp open, which is correct on a laptop and
     # wrong the moment the API has a public address, so the deploy sets it.
     mcp_token: str = ""
+    # Resume header identity. The committed template ships with placeholders so the repository
+    # carries nobody's real contact details; a real run supplies these through RESUME_* environment
+    # variables. An empty value is omitted from the header rather than printed blank.
+    resume_name: str = "Your Name"
+    resume_email: str = "you@example.com"
+    resume_phone: str = ""
+    resume_linkedin: str = ""
+    resume_github: str = ""
+    resume_website: str = ""
     # Compiled resumes land here. Relative to the api working directory locally, bind-mounted in
     # Compose. Only the path relative to this root is stored on the row.
     artifacts_dir: str = "./data/artifacts"

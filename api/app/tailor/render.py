@@ -2,10 +2,13 @@ import re
 import unicodedata
 from pathlib import Path
 
+from app.config import settings
 from app.pipeline.state import BulletPlan, PlannedBullet, PlannedProject, PlannedRole
 
 TEMPLATE = Path(__file__).with_name("template.tex")
 
+NAME_MARKER = "%%NAME%%"
+CONTACT_MARKER = "%%CONTACT%%"
 EXPERIENCE_MARKER = "%%EXPERIENCE%%"
 PROJECTS_MARKER = "%%PROJECTS%%"
 SKILLS_MARKER = "%%SKILLS%%"
@@ -126,6 +129,28 @@ def _skills(lines: list[str]) -> str:
     return "\n".join(out)
 
 
+def _contact() -> str:
+    """Build the header contact line from configuration.
+
+    The template is vendored and public, so it holds placeholders rather than anybody's real details.
+    Each field is omitted when empty, because a header printing an empty phone slot or a bare `$|$`
+    separator looks like a rendering bug on a document a human is about to send to an employer.
+    """
+    parts: list[str] = []
+    if settings.resume_email:
+        parts.append(
+            f"\\href{{mailto:{settings.resume_email}}}{{{latex_escape(settings.resume_email)}}}"
+        )
+    if settings.resume_phone:
+        parts.append(f"\\small {latex_escape(settings.resume_phone)}")
+    for url in (settings.resume_linkedin, settings.resume_github, settings.resume_website):
+        if url:
+            shown = url.removeprefix("https://").removeprefix("http://").removesuffix("/")
+            target = url if url.startswith(("https://", "http://")) else f"https://{url}"
+            parts.append(f"\\href{{{target}}}{{{latex_escape(shown)}}}")
+    return " $|$\n    ".join(parts)
+
+
 def render_resume(plan: BulletPlan, template: Path = TEMPLATE) -> str:
     """Fill the vendored template from a validated bullet plan.
 
@@ -143,6 +168,8 @@ def render_resume(plan: BulletPlan, template: Path = TEMPLATE) -> str:
 
     return (
         template.read_text()
+        .replace(NAME_MARKER, latex_escape(settings.resume_name))
+        .replace(CONTACT_MARKER, _contact())
         .replace(EXPERIENCE_MARKER, "\n".join(_role(r) for r in roles))
         .replace(PROJECTS_MARKER, "\n".join(_project(p) for p in projects))
         .replace(SKILLS_MARKER, _skills(plan.skills))
