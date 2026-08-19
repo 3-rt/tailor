@@ -4,8 +4,8 @@ name: Evals
 # per case, so it costs real money; it runs when it can actually tell you something.
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 7 * * *"
+  # No nightly schedule in the public mirror. The paid run needs ANTHROPIC_API_KEY, VOYAGE_API_KEY
+  # and TAILOR_EVAL_CORPUS, none of which exist here, so a cron would only fail every morning.
   pull_request:
     paths:
       - "api/app/pipeline/**"

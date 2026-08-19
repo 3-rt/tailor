@@ -25,6 +25,11 @@ needs_real = pytest.mark.skipif(
     not REAL.exists(),
     reason="the real library snapshot is gitignored; generate it with `export-library`",
 )
+CASES = corpus_dir() / "jd_cases.jsonl"
+needs_cases = pytest.mark.skipif(
+    not CASES.exists(),
+    reason="the job-description corpus is gitignored; it arrives through TAILOR_EVAL_CORPUS",
+)
 
 
 def test_the_synthetic_fixture_loads_and_is_all_verified():
@@ -75,7 +80,8 @@ def test_installing_the_snapshot_twice_does_not_duplicate(session):
     assert len(rows) == len(entries)
 
 
-def test_the_committed_case_corpus_loads():
+@needs_cases
+def test_the_case_corpus_loads():
     cases = load_cases()
     assert len(cases) >= 20, f"only {len(cases)} cases; the spec asks for roughly 30"
     assert len({case.case_id for case in cases}) == len(cases)
@@ -134,8 +140,9 @@ def test_voice_samples_load():
 
 
 def test_corpus_dir_points_at_the_committed_data():
+    """retrieval_cases.jsonl stays committed: it holds section anchors, not company or personal text."""
     assert corpus_dir().name == "corpus"
-    assert (corpus_dir() / "jd_cases.jsonl").exists()
+    assert (corpus_dir() / "retrieval_cases.jsonl").exists()
 
 
 def test_a_missing_snapshot_raises_instead_of_evaluating_an_empty_library(tmp_path):
